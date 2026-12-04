@@ -397,12 +397,22 @@ try {
         if ($latestDate -and $built -and ($latestDate - $built).TotalDays -le 30) {
             Say "Recent enough." "Green"
         } elseif ($latestDate) {
-            $running = @(Get-Process mpv -ErrorAction SilentlyContinue |
-                Where-Object { $_.Path -and (Split-Path $_.Path -Parent) -eq $PSScriptRoot })
+            # The app's Update window closes the player just before this runs,
+            # and mpv takes a moment to go: "mpv is open" was said for an mpv
+            # already quitting, the update counted as done and the window
+            # asked for it again (Batin, 2026-12-05). Up to 15 s to close.
+            $running = @()
+            for ($wait = 0; $wait -lt 30; $wait++) {
+                $running = @(Get-Process mpv -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Path -and (Split-Path $_.Path -Parent) -eq $PSScriptRoot })
+                if (-not $running.Count) { break }
+                Start-Sleep -Milliseconds 500
+            }
             $asset = $mpvRelease.assets | Where-Object { $_.name -match '^mpv-x86_64-\d{8}-git-[0-9a-f]+\.7z$' } |
                 Select-Object -First 1
             if ($running.Count) {
                 Say "mpv is open, so it cannot be replaced. Close it and run this again." "Yellow"
+                $failed = $true
             } elseif (-not $asset) {
                 Say "No x86_64 build in that release - mpv left as it is." "Yellow"
             } else {
