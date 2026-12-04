@@ -172,6 +172,8 @@ private:
     void toast(const QString &text, int ms = 2600);
     void songFailed(int entryId);
     bool cookiesSignedOut() const;
+    // YouTube's suggestions after a video, the user's channels first.
+    QVector<ytmusic::Item> rankRelated(const QVector<ytmusic::Item> &items, const QString &channel) const;
     // Updates (update.ps1 -Check once a day, or asked for) and the tray.
     void checkForUpdates(bool asked);
     void showUpdates();

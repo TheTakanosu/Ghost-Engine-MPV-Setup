@@ -7711,6 +7711,46 @@ void MainWindow::updateVideoPage()
         describeVideo(id);
 }
 
+QVector<ytmusic::Item> MainWindow::rankRelated(const QVector<ytmusic::Item> &items, const QString &channel) const
+{
+    // What YouTube suggests to nobody in particular (no account is asked):
+    // Batin's Up next was full of videos he would never pick (2026-12-05).
+    // Kept in YouTube's order within each tier, ahead: the same channel,
+    // the channels followed, then those watched here; the channels he asked
+    // to see less of, and videos disliked, go.
+    const QStringList less = QSettings().value("youtube/showLess").toStringList();
+    const QStringList disliked = QSettings().value("youtube/disliked").toStringList();
+    QHash<QString, int> watched;
+    for (const ListeningStats::Entry &e : m_stats.history())
+        if (e.video && !e.artist.trimmed().isEmpty())
+            ++watched[e.artist.trimmed().toLower()];
+    QSet<QString> followedIds, followedNames;
+    for (const auto &[id, name] : following()) {
+        followedIds << id;
+        followedNames << name.trimmed().toLower();
+    }
+    const QString same = channel.trimmed().toLower();
+    QVector<QPair<int, ytmusic::Item>> scored;
+    for (const ytmusic::Item &it : items) {
+        if (it.id.isEmpty() || disliked.contains(it.id) || (!it.channelId.isEmpty() && less.contains(it.channelId)))
+            continue;
+        const QString name = it.artist.trimmed().toLower();
+        int score = 0;
+        if (!same.isEmpty() && name == same)
+            score = 3;
+        else if (followedIds.contains(it.channelId) || followedNames.contains(name))
+            score = 2;
+        else if (watched.value(name) >= 2)
+            score = 1;
+        scored.append({score, it});
+    }
+    std::stable_sort(scored.begin(), scored.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+    QVector<ytmusic::Item> out;
+    for (const auto &s : std::as_const(scored))
+        out << s.second;
+    return out;
+}
+
 void MainWindow::extendSingleVideo(const QString &list, const QString &id)
 {
     // One video played on its own (its menu's Play, or picked up again
@@ -7725,6 +7765,7 @@ void MainWindow::extendSingleVideo(const QString &list, const QString &id)
     m_ytClient.related(id, [this, list, id](QVector<ytmusic::Item> items) {
         if (playingListPath() != list)
             return;
+        items = rankRelated(items, m_mpv.property("metadata/by-key/uploader").toString());
         QVector<PlaylistEntry> add;
         QSet<QString> seen{id};
         // A video disliked here is not suggested again (Batin, 2026-11-21).
@@ -9135,6 +9176,7 @@ void MainWindow::startPreview(int index)
             m_ytClient.related(tab.id, [this, id = tab.id](QVector<ytmusic::Item> items) {
                 if (!m_preview || m_previewTab.id != id)
                     return;
+                items = rankRelated(items, m_previewTab.channel);
                 ytmusic::Item self;
                 self.kind = ytmusic::Kind::Video;
                 self.id = id;
