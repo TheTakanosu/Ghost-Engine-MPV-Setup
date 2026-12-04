@@ -63,6 +63,10 @@ public:
     // A row's + (Liked songs): clicked, and right-clicked for its own menu.
     std::function<void(const ytmusic::Item &)> onLike;
     std::function<void(const ytmusic::Item &, const QPoint &global)> onLikeMenu;
+    // The songs in Liked songs (video ids), for the rows' + to show a tick.
+    std::function<QSet<QString>()> likedIds;
+    // Liked songs changed: the rows shown tick again.
+    void refreshLiked();
 
     // YouTube mode's home, shown when it is opened with nothing typed: a grid
     // as YouTube's home has, made of what YouTube shows beside the videos

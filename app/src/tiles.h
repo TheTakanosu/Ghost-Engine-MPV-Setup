@@ -149,6 +149,9 @@ public:
                const QModelIndex &index) const override;
     // The + (or tick) left of the length: a click there likes the song.
     static QRectF likeRect(const QRect &rowRect);
+    // The artist named under the title at `at` ("A, B & C" holds three), or
+    // empty: a click there opens the artist's page (Batin, 2026-12-05).
+    static QString artistAt(const QRect &rowRect, const QFont &font, const QString &byline, const QPointF &at);
 
 private:
     CoverFor m_coverFor;

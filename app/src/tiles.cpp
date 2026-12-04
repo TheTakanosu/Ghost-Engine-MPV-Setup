@@ -1,4 +1,6 @@
 #include "tiles.h"
+
+#include <QRegularExpression>
 #include <cmath>
 
 #include "icons.h"
@@ -447,6 +449,39 @@ QRectF SongDelegate::likeRect(const QRect &rowRect)
     const qreal d = 21;   // odd: the + has a pixel row and column of its own at the centre
     const qreal left = std::round(row.right() - kDurationColumn - 8 + 4);
     return {left, std::round(row.center().y() - d / 2), d, d};
+}
+
+QString SongDelegate::artistAt(const QRect &rowRect, const QFont &font, const QString &byline, const QPointF &at)
+{
+    // The same places paint() draws the artist line at.
+    const QRectF row = QRectF(rowRect).adjusted(0, 1, -4, -1);
+    const qreal side = row.height() - 12;
+    const qreal left = row.left() + 44 + 4 + side * 16 / 9 + 14;
+    const QFontMetricsF metrics(font);
+    const qreal bottom = row.bottom() - 8;
+    if (at.y() < bottom - metrics.height() - 2 || at.y() > bottom + 2 || at.x() < left)
+        return {};
+    // A video's byline goes on after "  •  " with its views: not a name.
+    QString names = byline;
+    const int dot = names.indexOf(QStringLiteral("  •  "));
+    if (dot >= 0)
+        names.truncate(dot);
+    static const QRegularExpression split(QStringLiteral(R"(, | & | x | feat\. )"));
+    qreal x = left;
+    int from = 0;
+    while (from <= names.size()) {
+        const QRegularExpressionMatch m = split.match(names, from);
+        const int end = m.hasMatch() ? int(m.capturedStart()) : int(names.size());
+        const QString name = names.mid(from, end - from);
+        const qreal w = metrics.horizontalAdvance(name);
+        if (at.x() >= x && at.x() <= x + w)
+            return name.trimmed();
+        if (!m.hasMatch())
+            break;
+        x += w + metrics.horizontalAdvance(m.captured());
+        from = int(m.capturedEnd());
+    }
+    return {};
 }
 
 void SongDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,

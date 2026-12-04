@@ -598,9 +598,26 @@ QListWidget *SearchPage::makeList(bool scrolls)
     return list;
 }
 
+void SearchPage::refreshLiked()
+{
+    const QSet<QString> liked = likedIds ? likedIds() : QSet<QString>();
+    const std::pair<QListWidget *, const QVector<ytmusic::Item> *> lists[] = {
+        {m_songsList, &m_songs}, {m_listSongs, &m_list.songs}, {m_artistSongs, &m_artist.songs}};
+    for (const auto &[list, items] : lists) {
+        if (!list)
+            continue;
+        for (int row = 0; row < list->count(); ++row) {
+            QListWidgetItem *item = list->item(row);
+            const ytmusic::Item it = items->value(item->data(tiles::kEntryRole).toInt());
+            item->setData(tiles::kLikedRole, it.kind == ytmusic::Kind::Song && liked.contains(it.id));
+        }
+    }
+}
+
 void SearchPage::fill(QListWidget *list, const QVector<ytmusic::Item> &items, int shown)
 {
     list->clear();
+    const QSet<QString> liked = likedIds ? likedIds() : QSet<QString>();
     for (int i = 0; i < qMin(shown, int(items.size())); ++i) {
         const ytmusic::Item &it = items[i];
         auto *row = new QListWidgetItem(it.title);
@@ -617,6 +634,7 @@ void SearchPage::fill(QListWidget *list, const QVector<ytmusic::Item> &items, in
                                           : it.kind == ytmusic::Kind::Video ? QStringLiteral("LIVE") : QStringLiteral(" "));
         row->setData(tiles::kAddedRole, it.kind == ytmusic::Kind::Song ? (it.album.isEmpty() ? it.extra : it.album) : ytmusic::opensPage(it.kind) ? it.extra : QString());
         row->setData(tiles::kEntryRole, i);
+        row->setData(tiles::kLikedRole, it.kind == ytmusic::Kind::Song && liked.contains(it.id));
         row->setData(Qt::UserRole, coverKey(it));
         row->setToolTip(ytmusic::opensPage(it.kind) ? QStringLiteral("Click to open") : QStringLiteral("Double-click to play"));
         list->addItem(row);
@@ -1537,6 +1555,30 @@ bool SearchPage::eventFilter(QObject *watched, QEvent *event)
             const ytmusic::Item it = m_home.value(item->data(tiles::kEntryRole).toInt());
             if (circle.adjusted(-4, -4, 4, 4).contains(at) && !it.channelId.isEmpty()) {
                 showChannel(it.channelId, it.artist);
+                return true;
+            }
+        }
+    }
+    // The artist's name under a song's title opens the artist's page, as
+    // Spotify's (Batin, 2026-12-05).
+    if (event->type() == QEvent::MouseButtonRelease) {
+        auto *list = watched->parent() ? qobject_cast<QListWidget *>(watched->parent()) : nullptr;
+        auto *mouse = static_cast<QMouseEvent *>(event);
+        const QVector<ytmusic::Item> *items = list == m_songsList ? &m_songs : list == m_listSongs ? &m_list.songs
+                                              : list == m_artistSongs ? &m_artist.songs : nullptr;
+        if (items && list->viewport() == watched && mouse->button() == Qt::LeftButton && !mouse->modifiers()) {
+            const QPoint at = mouse->position().toPoint();
+            QListWidgetItem *item = list->itemAt(at);
+            const ytmusic::Item song = item ? items->value(item->data(tiles::kEntryRole).toInt()) : ytmusic::Item();
+            const QString name = item && song.kind == ytmusic::Kind::Song
+                ? tiles::SongDelegate::artistAt(list->visualItemRect(item), list->font(),
+                                                item->data(tiles::kArtistRole).toString(), QPointF(at))
+                : QString();
+            if (!name.isEmpty()) {
+                const bool fromResults = list == m_songsList;
+                openArtistNamed(name);
+                if (fromResults)
+                    setOrigin(true);
                 return true;
             }
         }

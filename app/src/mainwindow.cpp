@@ -459,6 +459,7 @@ MainWindow::MainWindow()
     m_searchPage->onMenu = [this](const QVector<ytmusic::Item> &items, const QPoint &at) { foundMenu(items, at); };
     m_searchPage->onToast = [this](const QString &text) { toast(text); };
     m_searchPage->onLike = [this](const ytmusic::Item &it) { toggleLiked(it.target(), it.lineTitle()); };
+    m_searchPage->likedIds = [this] { return likedIds(); };
     m_searchPage->onLikeMenu = [this](const ytmusic::Item &it, const QPoint &global) {
         likeMenu(it.target(), it.lineTitle(), global);
     };
@@ -3609,6 +3610,15 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
             playOpen(m_songs->row(item));
             return true;
         }
+        // The artist's name under the title: the artist's page (2026-12-05).
+        if (item && mouse->button() == Qt::LeftButton && !mouse->modifiers() && m_library.playlists().value(m_open).audio) {
+            const QString name = tiles::SongDelegate::artistAt(m_songs->visualItemRect(item), m_songs->font(),
+                                                               item->data(tiles::kArtistRole).toString(), mouse->position());
+            if (!name.isEmpty()) {
+                goToArtist(name);
+                return true;
+            }
+        }
     }
     if (watched == m_playlistDesc && event->type() == QEvent::MouseButtonRelease && m_open >= 0 &&
         static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) {
@@ -3995,15 +4005,41 @@ QString MainWindow::playingTarget() const
     return id.isEmpty() ? QString() : QStringLiteral("https://www.youtube.com/watch?v=") + id;
 }
 
+// Liked songs is newest first: what was just added to its end goes on top.
+static void likedOnTop(const QString &path, int before)
+{
+    const int after = Playlist::peek(path).readEntries().size();
+    if (before <= 0 || after <= before)
+        return;
+    QVector<int> order;
+    for (int i = after - 1; i >= before; --i)
+        order << i;
+    for (int i = 0; i < before; ++i)
+        order << i;
+    Playlist::writeOrder(path, order);
+}
+
 QString MainWindow::likedPath(bool make)
 {
     QSettings settings;
     QString path = settings.value("liked/path").toString();
-    if (!path.isEmpty() && QFileInfo::exists(path))
+    if (!path.isEmpty() && QFileInfo::exists(path)) {
+        // Newest first, as Spotify's Liked songs (Batin, 2026-12-05): the
+        // list kept before 1.7 grew at the end, so it is turned over once.
+        if (!settings.value("liked/newestFirst").toBool()) {
+            const int n = Playlist::peek(path).readEntries().size();
+            QVector<int> order;
+            for (int i = n - 1; i >= 0; --i)
+                order << i;
+            if (n < 2 || Playlist::writeOrder(path, order))
+                settings.setValue("liked/newestFirst", true);
+        }
         return path;
+    }
     if (!make)
         return {};
     path = m_library.createPlaylist(QStringLiteral("Liked songs"), QString());
+    settings.setValue("liked/newestFirst", true);
     if (!path.isEmpty())
         settings.setValue("liked/path", path);
     m_likedKnown = false;   // its cover follows
@@ -4017,13 +4053,21 @@ void MainWindow::toggleLiked()
                                                  : (artist.isEmpty() ? track : artist + QStringLiteral(" - ") + track));
 }
 
-void MainWindow::markLikedRows()
+QSet<QString> MainWindow::likedIds()
 {
     QSet<QString> liked;
     const QString path = likedPath(false);
     if (!path.isEmpty())
         for (const PlaylistEntry &e : Playlist::peek(path).readEntries())
             liked.insert(youtube::videoId(e.target));
+    return liked;
+}
+
+void MainWindow::markLikedRows()
+{
+    const QSet<QString> liked = likedIds();
+    if (m_searchPage)
+        m_searchPage->refreshLiked();
     for (int row = 0; row < m_songs->count(); ++row) {
         QListWidgetItem *item = m_songs->item(row);
         item->setData(tiles::kLikedRole, liked.contains(idForTarget(item->data(Qt::UserRole).toString())));
@@ -4058,7 +4102,10 @@ void MainWindow::toggleLiked(const QString &given, const QString &title)
         if (ok)
             toast("Removed from Liked songs");
     } else {
+        // A new like goes on top: Liked songs is newest first.
         ok = Playlist::append(path, {PlaylistEntry{title, target, {}}});
+        if (ok)
+            likedOnTop(path, entries.size());
         if (ok)
             toast("Added to Liked songs");
     }
@@ -6372,6 +6419,8 @@ void MainWindow::addSelectedSongsTo(const QString &path)
         QMessageBox::warning(this, "Add to playlist", "The playlist file couldn't be written.");
         return;
     }
+    if (path == likedPath(false))
+        likedOnTop(path, int(target.count));
     toast(adding.size() == 1 ? QStringLiteral("Added to %1").arg(target.name)
                              : QStringLiteral("%1 songs added to %2").arg(adding.size()).arg(target.name));
     rescan();
@@ -9250,6 +9299,8 @@ void MainWindow::fillAddTo(QMenu *to, const QVector<PlaylistEntry> &entries, con
             QMessageBox::warning(this, "Add to playlist", "The playlist file couldn't be written.");
             return;
         }
+        if (path == likedPath(false))
+            likedOnTop(path, int(target.count));
         toast(adding.size() == 1 ? QStringLiteral("Added to %1").arg(target.name)
                                  : QStringLiteral("%1 songs added to %2").arg(adding.size()).arg(target.name));
         rescan();
