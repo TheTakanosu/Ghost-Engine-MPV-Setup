@@ -140,9 +140,14 @@ void OfflineStore::startNext()
             // As cookies.lua does for mpv: the first try without, an entry
             // that failed again with cookies and node.
             if (withLogin) {
+                // A copy, as cookies.lua gives mpv: yt-dlp writes its jar
+                // back, which emptied the user's export of its sign-in once
+                // YouTube had ended the session (2026-12-05).
                 const QString cookies = QDir(mpvDir).filePath("cookies.txt");
-                if (QFileInfo::exists(cookies))
-                    args << "--cookies" << cookies;
+                const QString copy = QDir::temp().filePath(QStringLiteral("ghost-cookies-offline.txt"));
+                QFile::remove(copy);
+                if (QFileInfo::exists(cookies) && QFile::copy(cookies, copy))
+                    args << "--cookies" << copy;
                 args << "--js-runtimes" << "node";
             }
             args << "--" << source;

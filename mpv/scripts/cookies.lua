@@ -86,6 +86,25 @@ local function check_dates()
     end
 end
 
+-- yt-dlp writes its cookie jar back to the file it was given, and when
+-- YouTube ends the session that is the export minus every sign-in cookie:
+-- the user's cookies.txt was left signed out for good (2026-12-05). It gets
+-- a copy instead, made afresh from the user's file each time.
+local function working_copy()
+    local from = io.open(cookies, "rb")
+    if not from then return cookies end
+    local data = from:read("*a")
+    from:close()
+    local dir = os.getenv("TEMP") or os.getenv("TMP")
+    if not dir then return cookies end
+    local copy = utils.join_path(dir, "ghost-cookies.txt")
+    local to = io.open(copy, "wb")
+    if not to then return cookies end
+    to:write(data)
+    to:close()
+    return copy
+end
+
 local function current_entry_id()
     local pos = mp.get_property_number("playlist-playing-pos", -1)
     if pos < 0 then return nil end
@@ -102,7 +121,7 @@ local function resolve_raw_options()
             options[#options + 1] = "cookies-from-browser=" .. browser()
             mp.msg.info("retrying with the browser's cookies and node")
         elseif cookies then
-            options[#options + 1] = "cookies=" .. cookies
+            options[#options + 1] = "cookies=" .. working_copy()
             mp.msg.info("retrying with cookies.txt and node")
         else
             mp.msg.info("retrying with node for YouTube's JS challenges")
@@ -137,7 +156,7 @@ local function ask_youtube_about_cookies(url)
     asked_youtube = true
     mp.command_native_async({
         name = "subprocess",
-        args = {mp.find_config_file("yt-dlp.exe") or "yt-dlp", "--cookies", cookies,
+        args = {mp.find_config_file("yt-dlp.exe") or "yt-dlp", "--cookies", working_copy(),
                 "--simulate", "--no-playlist", url},
         capture_stdout = true,
         capture_stderr = true,

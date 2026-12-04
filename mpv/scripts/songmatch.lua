@@ -206,8 +206,25 @@ local function credited(id, artist, done)
     local args = {YTDLP, "--no-warnings", "-J"}
     local cookies = mp.find_config_file("cookies.txt")
     if cookies then
-        args[#args + 1] = "--cookies"
-        args[#args + 1] = cookies
+        -- A copy: yt-dlp writes its jar back to the file it is given, and
+        -- once YouTube ended the session that left the user's own export
+        -- with no sign-in cookies in it (2026-12-05).
+        local from = io.open(cookies, "rb")
+        local dir = os.getenv("TEMP") or os.getenv("TMP")
+        if from and dir then
+            local data = from:read("*a")
+            from:close()
+            local copy = utils.join_path(dir, "ghost-cookies-songmatch.txt")
+            local to = io.open(copy, "wb")
+            if to then
+                to:write(data)
+                to:close()
+                args[#args + 1] = "--cookies"
+                args[#args + 1] = copy
+            end
+        elseif from then
+            from:close()
+        end
     end
     args[#args + 1] = "https://www.youtube.com/watch?v=" .. id
     mp.command_native_async({

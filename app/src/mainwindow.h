@@ -171,6 +171,7 @@ private:
     void newPlaylist(const QString &folder = QString(), bool addSelected = false, bool audio = true);
     void toast(const QString &text, int ms = 2600);
     void songFailed(int entryId);
+    bool cookiesSignedOut() const;
     // Updates (update.ps1 -Check once a day, or asked for) and the tray.
     void checkForUpdates(bool asked);
     void showUpdates();

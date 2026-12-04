@@ -1735,6 +1735,15 @@ MainWindow::MainWindow()
         if (!last.isValid() || last.secsTo(QDateTime::currentDateTime()) > 20 * 3600)
             checkForUpdates(false);
     });
+    // A cookies.txt that YouTube has signed out says nothing until songs
+    // stop opening; it was found so with every sign-in cookie gone, after a
+    // day of videos that would not open (Batin, 2026-12-05). Said once a run.
+    QTimer::singleShot(12000, this, [this] {
+        if (mpvconf::option("ghost-cookies-browser").isEmpty() && cookiesSignedOut())
+            toast(QStringLiteral("Your cookies.txt is signed out of YouTube: YouTube ended that session.\n"
+                                 "Settings > YouTube sign-in can use your browser's sign-in instead, which doesn't run out."),
+                  20000);
+    });
     connect(&m_mpv, &MpvClient::fileFailed, this, &MainWindow::songFailed);
     connect(&m_mpv, &MpvClient::fileLoaded, this, [this] {
         // Started with no sound device (a monitor's speakers asleep, a
@@ -6506,6 +6515,33 @@ void MainWindow::toast(const QString &text, int ms)
     m_toastTimer.start(ms);
 }
 
+bool MainWindow::cookiesSignedOut() const
+{
+    // The Netscape file's account cookies, as cookies.lua counts them.
+    QFile file(QFileInfo(findMpv()).absoluteDir().filePath("cookies.txt"));
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+        return false;
+    static const QSet<QString> session{"SID", "HSID", "SSID", "APISID", "SAPISID", "LOGIN_INFO",
+                                       "__Secure-1PSID", "__Secure-3PSID"};
+    bool youtube = false;
+    int signedIn = 0;
+    while (!file.atEnd()) {
+        QString line = QString::fromUtf8(file.readLine()).trimmed();
+        if (line.startsWith(QLatin1String("#HttpOnly_")))
+            line = line.mid(10);
+        if (line.isEmpty() || line.startsWith('#'))
+            continue;
+        const QStringList f = line.split('\t');
+        if (f.size() < 7 || !f[0].contains(QLatin1String("youtube.com")))
+            continue;
+        youtube = true;
+        if (session.contains(f[5]))
+            ++signedIn;
+    }
+    // __Secure-3PSID alone outlives a session that has ended.
+    return youtube && signedIn < 2;
+}
+
 void MainWindow::songFailed(int entryId)
 {
     // Every song failing in a row is rarely the songs: YouTube wants proof
@@ -6523,6 +6559,11 @@ void MainWindow::songFailed(int entryId)
     if (!mpvconf::option("ghost-cookies-browser").isEmpty()) {
         toast(QStringLiteral("Songs aren't opening, even with your browser's cookies.\n"
                              "Check that you're signed in to YouTube in that browser."), 20000);
+        return;
+    }
+    if (haveCookies && cookiesSignedOut()) {
+        toast(QStringLiteral("Songs aren't opening, and your cookies.txt is signed out of YouTube.\n"
+                             "Settings > YouTube sign-in can use your browser's sign-in instead."), 20000);
         return;
     }
     toast(haveCookies
