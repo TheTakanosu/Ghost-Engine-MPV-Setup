@@ -4058,8 +4058,12 @@ QString MainWindow::likedPath(bool make)
             QVector<int> order;
             for (int i = n - 1; i >= 0; --i)
                 order << i;
-            if (n < 2 || Playlist::writeOrder(path, order))
+            if (n < 2 || Playlist::writeOrder(path, order)) {
                 settings.setValue("liked/newestFirst", true);
+                // The library may have read it the old way round already.
+                if (n >= 2)
+                    QTimer::singleShot(0, this, [this] { rescan(); });
+            }
         }
         return path;
     }
@@ -6748,10 +6752,17 @@ void MainWindow::rescan()
     m_watcher.addPaths(m_library.watchPaths());
     m_open = -1;
     refill();
+    // The list that was open is read again where it was; the page shown
+    // stays: liking a song on the search page jumped to the list left open
+    // behind it (2026-12-05).
+    const int shownPage = m_pages ? m_pages->currentIndex() : -1;
     const auto &all = m_library.playlists();
     for (int i = 0; i < all.size(); ++i)
-        if (all[i].path == openPath)
+        if (all[i].path == openPath) {
             openPlaylist(i, true);
+            if (shownPage >= 0 && m_pages->currentIndex() != shownPage)
+                m_pages->setCurrentIndex(shownPage);
+        }
     for (const Playlist &p : all)
         if (m_offline.isMarked(p.path))
             m_offline.topUp(p.path, targetsOf(p));
