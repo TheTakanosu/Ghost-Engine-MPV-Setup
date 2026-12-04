@@ -95,7 +95,23 @@ void ArtistLookup::fetch(const QString &name, const QString &channelId)
                                  .value("browseEndpointContextMusicConfig").toObject().value("pageType").toString();
         const bool artist = type == QLatin1String("MUSIC_PAGE_TYPE_ARTIST") &&
                             keyFor(title.value("text").toString()) == keyFor(name);
-        fetchPage(key, artist ? browse.value("browseId").toString() : channelId);
+        if (artist) {
+            fetchPage(key, browse.value("browseId").toString());
+            return;
+        }
+        // A small artist's top card is often a song of theirs: its line
+        // names the artist with a link to the page ("Song • kameloxld").
+        for (const QJsonValue &v : card.value("subtitle").toObject().value("runs").toArray()) {
+            const QJsonObject run = v.toObject();
+            const QJsonObject to = run.value("navigationEndpoint").toObject().value("browseEndpoint").toObject();
+            const QString runType = to.value("browseEndpointContextSupportedConfigs").toObject()
+                                        .value("browseEndpointContextMusicConfig").toObject().value("pageType").toString();
+            if (runType == QLatin1String("MUSIC_PAGE_TYPE_ARTIST") && keyFor(run.value("text").toString()) == keyFor(name)) {
+                fetchPage(key, to.value("browseId").toString());
+                return;
+            }
+        }
+        fetchPage(key, channelId);
     });
 }
 
@@ -656,8 +672,13 @@ void NowPlayingPanel::setArtist(const ArtistInfo *artist)
     m_artistPhoto->updateGeometry();
     m_artistPhoto->update();
     m_artistName->setText(artist->name);
-    m_artistAudience->setText(artist->audience);
-    m_artistAudience->setVisible(!artist->audience.isEmpty());
+    // An artist's page gives its monthly audience; a small artist's only
+    // its subscribers, which read as a YouTube channel's under "About the
+    // artist" (Batin, 2026-12-05): an artist shows listeners or nothing.
+    const bool subscribers = artist->audience.contains(QLatin1String("subscriber"), Qt::CaseInsensitive);
+    const bool shown = !artist->audience.isEmpty() && (m_channelMode || !subscribers);
+    m_artistAudience->setText(shown ? artist->audience : QString());
+    m_artistAudience->setVisible(shown);
     // The start of the biography; the rest is on YouTube Music.
     QString about = artist->about;
     if (about.size() > 260) {

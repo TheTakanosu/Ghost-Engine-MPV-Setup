@@ -391,7 +391,7 @@ SearchPage::SearchPage(ThumbnailCache &covers, QWidget *parent) : QWidget(parent
     auto *play = new icons::IconButton(icons::Icon::Play, 52, "Play");
     play->setRound(theme::accent(), theme::accentText(), theme::c().onAccent);
     theme::whenChanged(play, [play] { play->setRound(theme::accent(), theme::accentText(), theme::c().onAccent); });
-    auto *shuffle = new icons::IconButton(icons::Icon::Shuffle, 38, "Play shuffled");
+    auto *shuffle = new icons::IconButton(icons::Icon::Shuffle, 38, "Shuffle all of its songs");
     m_saveButton = new QPushButton("Save to library");
     m_saveButton->setObjectName("primary");
     m_saveButton->setCursor(Qt::PointingHandCursor);
@@ -1801,9 +1801,25 @@ void SearchPage::buildArtistView()
         if (onPlay && !m_artist.songs.isEmpty())
             onPlay(m_artist.songs, m_artist.name, 0, false, true);
     });
+    // Shuffle is all of the artist's songs (YouTube Music's "Songs" list),
+    // not only the five shown, which made it "1 of 5" and no different from
+    // Play (Batin, 2026-12-05). Radio goes on to other artists' songs.
     connect(shuffle, &QAbstractButton::clicked, this, [this] {
-        if (onPlay && !m_artist.songs.isEmpty())
+        if (!onPlay || m_artist.songs.isEmpty())
+            return;
+        if (m_artist.songsList.isEmpty()) {
             onPlay(m_artist.songs, m_artist.name, 0, true, true);
+            return;
+        }
+        const QString artistId = m_artist.id;
+        if (onToast)
+            onToast(QStringLiteral("Shuffling %1's songs...").arg(m_artist.name));
+        m_client.playlist(m_artist.songsList, [this, artistId](ytmusic::PlaylistPage page) {
+            if (artistId != m_artist.id || !onPlay)
+                return;
+            const QVector<ytmusic::Item> songs = page.songs.size() > m_artist.songs.size() ? page.songs : m_artist.songs;
+            onPlay(songs, m_artist.name, 0, true, true);
+        });
     });
     connect(radio, &QPushButton::clicked, this, [this] {
         if (!m_artist.songs.isEmpty())

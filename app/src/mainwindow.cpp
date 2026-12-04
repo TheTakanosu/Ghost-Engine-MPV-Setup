@@ -251,7 +251,10 @@ protected:
     {
         if (!m_pressed) {
             // Over the grip, the pointer says the sheet can be pulled.
-            setCursor(event->position().y() < grip() ? Qt::SizeVerCursor : Qt::ArrowCursor);
+            if (event->position().y() < grip())
+                setCursor(Qt::SizeVerCursor);
+            else
+                unsetCursor();
             return;
         }
         const int moved = qRound(m_pressY - event->globalPosition().y());
@@ -279,6 +282,21 @@ protected:
     {
         if (!m_pressed)
             unsetCursor();
+    }
+    // The pointer set over the grip was the sheet's, so the list inside
+    // inherited it: from the grip into the rows the resize arrows stayed
+    // (Batin, 2026-12-05). Going into a child gives the plain one back.
+    void childEvent(QChildEvent *event) override
+    {
+        if (event->added() && event->child()->isWidgetType())
+            event->child()->installEventFilter(this);
+        QWidget::childEvent(event);
+    }
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::Enter && !m_pressed)
+            unsetCursor();
+        return QWidget::eventFilter(watched, event);
     }
 
 private:
@@ -6388,8 +6406,28 @@ void MainWindow::removeSelectedSongs()
         m_undoPath = p.path;
         m_undoBytes = before.readAll();
     }
+    // The list playing: mpv drops them too, so the bar's "N of M" and Next
+    // follow at once; it had the old list until another one was played
+    // (Batin, 2026-12-05). The song playing plays on.
+    QMultiHash<QString, int> goneTargets;
+    if (m_mpv.connected() && QFileInfo(p.path).absoluteFilePath().compare(playingListPath(), Qt::CaseInsensitive) == 0) {
+        const QVector<PlaylistEntry> entries = p.readEntries();
+        for (int i : gone)
+            goneTargets.insert(entries.value(i).target, i);
+    }
     if (!Playlist::writeOrder(p.path, keep))
         QMessageBox::warning(this, "Ghost Engine", "The playlist file couldn't be written.");
+    else if (!goneTargets.isEmpty()) {
+        const QVariantList mpvList = m_mpv.property("playlist").toList();
+        const int pos = m_mpv.property("playlist-pos").toInt();
+        for (int i = int(mpvList.size()) - 1; i >= 0; --i) {
+            const QString target = mpvList[i].toMap().value("filename").toString();
+            if (i != pos && goneTargets.contains(target)) {
+                goneTargets.remove(target, goneTargets.value(target));
+                m_mpv.command({"playlist-remove", i});
+            }
+        }
+    }
     rescan();
 }
 
@@ -9822,28 +9860,15 @@ QWidget *MainWindow::buildRecommended()
     };
 
     // Shut by default (it takes no room until asked for), opened with its
-    // header or by scrolling the list to its end (2026-11-12).
+    // header (2026-11-12).
     setRecommendedOpen(false);
     connect(m_recToggle, &QPushButton::clicked, this, [this] {
         m_recAutoArmed = false;
         setRecommendedOpen(!m_recOpen);
     });
-    connect(m_songs->verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int value) {
-        QScrollBar *bar = m_songs->verticalScrollBar();
-        // Only on reaching the end by scrolling: shutting it makes the list
-        // longer and its bar lands on the end again, which reopened it at
-        // once (Batin, 2026-11-12: pulled down past the window's edge, it
-        // sprang back open). Armed again once the list is scrolled up.
-        if (value < bar->maximum() - 4)
-            m_recAutoArmed = true;
-        if (value < bar->maximum() || bar->maximum() <= 0 || m_recOpen || !m_recBox->isVisible()
-            || m_recShown.isEmpty() || !m_recAutoArmed || m_recDragHeight >= 0)
-            return;
-        m_recAutoArmed = false;
-        setRecommendedOpen(true);
-        // The list got shorter: keep its last songs in sight above the rule.
-        QTimer::singleShot(0, this, [this] { m_songs->scrollToBottom(); });
-    });
+    // Reaching the list's end no longer pulls the sheet up (Batin,
+    // 2026-12-05: it jumped up under him at the end of every list); only its
+    // header or its grip open it.
     connect(m_recRefresh, &QPushButton::clicked, this, [this] {
         if (m_recPool.size() < 5)
             loadRecommended(false, true);
