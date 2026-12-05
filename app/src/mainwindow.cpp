@@ -225,8 +225,17 @@ protected:
         constexpr qreal r = 12;
         const QRectF box(rect());
         p.setRenderHint(QPainter::Antialiasing);
+        // Square at the top, where it meets the page's list across the
+        // card's whole width; round at the bottom, with the card's corners
+        // (Batin, 2026-12-05: the top ones rounded showed the page behind).
         QPainterPath sheet;
-        sheet.addRoundedRect(box, r, r);
+        sheet.moveTo(box.topLeft());
+        sheet.lineTo(box.topRight());
+        sheet.lineTo(box.right(), box.bottom() - r);
+        sheet.arcTo(QRectF(box.right() - 2 * r, box.bottom() - 2 * r, 2 * r, 2 * r), 0, -90);
+        sheet.lineTo(box.left() + r, box.bottom());
+        sheet.arcTo(QRectF(box.left(), box.bottom() - 2 * r, 2 * r, 2 * r), 270, -90);
+        sheet.closeSubpath();
         const QColor fill = theme::panelRaised();
         p.fillPath(sheet, fill);
         // The grip in one solid colour between the sheet's and the muted
@@ -1444,6 +1453,9 @@ MainWindow::MainWindow()
         // On both sides, for a song as for a video (Batın, 2026-11-12); a
         // video's not over its own page or full screen. Off in Settings.
         if (!QSettings().value("look/island", true).toBool() || !m_mpv.connected())
+            return false;
+        // Nothing loaded (stopped, a closed tab's video): no empty island.
+        if (m_mpv.property("path").toString().isEmpty())
             return false;
         if (m_mpv.property("user-data/ghost/audio").toBool())
             return true;
@@ -9541,6 +9553,11 @@ void MainWindow::closeTab(int index)
     // island's X does (Batin's friend, 2026-12-05: it played on, the island
     // up, and took another X to stop).
     if (playing && !m_tabStrip->tabs.isEmpty()) {
+        // Stopped first: with Instant Play off the next tab only shows its
+        // cover, and the closed one played on under it, the island up
+        // (Batin, 2026-12-05).
+        if (m_mpv.connected())
+            m_mpv.command({"stop"});
         pickTab(qMin(index, int(m_tabStrip->tabs.size()) - 1));
         return;
     }
