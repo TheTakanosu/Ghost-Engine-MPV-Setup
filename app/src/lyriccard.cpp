@@ -508,7 +508,7 @@ LyricCardDialog::LyricCardDialog(const QString &lines, const QString &title, con
     m_panel->setObjectName("cardPanel");
     m_panel->setAttribute(Qt::WA_StyledBackground);
     theme::style(m_panel, QStringLiteral(
-        "#cardPanel { background: @panel; border-radius: 18px; }"
+        "#cardPanel { background: @card; border-radius: 18px; }"
         "QLabel#cardTitle { color: @text; font-size: 15pt; font-weight: 700; }"
         "QLabel#cardLabel { color: @muted; }"
         "QLabel#cardText { color: @text; }"
