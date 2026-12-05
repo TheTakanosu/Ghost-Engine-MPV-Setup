@@ -593,6 +593,14 @@ const QList<QPair<QString, QStringList>> &allNotes()
             "Import from Spotify keeps a song once when Spotify lists it under two links, and the song playing is marked in its own place when a list has it twice.",
             "The Recommended sheet's corners are round in every theme, and the queue has its shadow in Light.",
         }},
+        {QStringLiteral("1.7.5"), {
+            "No more pause between songs: the next song is made ready while this one plays, so it starts right away instead of about 2.5 seconds later.",
+            "Windows' media box and the taskbar preview name Ghost Engine, with the cover, title and artist, and have buttons to like the song (or save the video to Watch later), go back, play or pause and skip.",
+            "Your profile's banner can be placed like a playlist's cover, and you can pick your own profile picture (or go back to Discord's).",
+            "On a video's page the suggestions beside it go on as you scroll down, and F5 brings new ones.",
+            "Scrolling the Share lyrics window no longer changes a slider or list the pointer passes over.",
+            "A new library starts with Import from Spotify and Search. The Discord bot is retired: the app does everything it did, and more. Lists it made still open.",
+        }},
     };
     return notes;
 }
