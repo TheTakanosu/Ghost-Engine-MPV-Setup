@@ -563,6 +563,7 @@ private:
     // Windows' media box and the taskbar preview's buttons.
     class MediaControls *m_media = nullptr;
     void updateMedia();
+    QPixmap customAvatar() const;   // the profile picture chosen here, else null (Discord's)
     QString m_mediaShown;   // what the media box was last given (title, artist, cover)
     QWidget *m_rightPane = nullptr;
     class QStackedLayout *m_rightStack = nullptr;

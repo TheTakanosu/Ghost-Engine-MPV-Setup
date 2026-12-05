@@ -477,6 +477,12 @@ MainWindow::MainWindow()
                 toast("That picture couldn't be read.");
                 return;
             }
+            // Placed as the playlists' covers are (Batin, 2026-12-05): moved
+            // and zoomed in a frame of the banner's own shape.
+            CoverCropDialog crop(image, this, m_profilePage->bannerAspect(), false, QStringLiteral("Choose a banner"));
+            if (crop.exec() != QDialog::Accepted)
+                return;
+            image = crop.cropped();
             if (image.width() > 1920)
                 image = image.scaledToWidth(1920, Qt::SmoothTransformation);
             if (!image.save(dataFile(QStringLiteral("profile-banner.jpg")), "JPG", 90)) {
@@ -489,6 +495,36 @@ MainWindow::MainWindow()
             menu.addAction("Remove banner", this, [this] {
                 QFile::remove(dataFile(QStringLiteral("profile-banner.jpg")));
                 m_profilePage->setBanner(QPixmap());
+            });
+        // The picture: Discord's unless one is chosen here (Batin, 2026-12-05).
+        menu.addSeparator();
+        menu.addAction("Change picture...", this, [this] {
+            const QString file = QFileDialog::getOpenFileName(this, "Choose a picture",
+                QStandardPaths::writableLocation(QStandardPaths::PicturesLocation),
+                "Pictures (*.png *.jpg *.jpeg *.webp *.bmp *.gif)");
+            if (file.isEmpty())
+                return;
+            const QImage image(file);
+            if (image.isNull()) {
+                toast("That picture couldn't be read.");
+                return;
+            }
+            CoverCropDialog crop(image, this, 1, true, QStringLiteral("Choose a picture"));
+            if (crop.exec() != QDialog::Accepted)
+                return;
+            QImage picked = crop.cropped();
+            const int side = qMin(picked.width(), 512);
+            picked = picked.scaled(side, side, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+            if (!picked.save(dataFile(QStringLiteral("profile-picture.png")), "PNG")) {
+                toast("The picture couldn't be saved.");
+                return;
+            }
+            refreshProfileUser();
+        });
+        if (!customAvatar().isNull())
+            menu.addAction("Use Discord picture", this, [this] {
+                QFile::remove(dataFile(QStringLiteral("profile-picture.png")));
+                refreshProfileUser();
             });
         menu.exec(global);
     };
@@ -939,7 +975,8 @@ MainWindow::MainWindow()
             id = idForTarget(playingTarget());
         // Over the window, not a window of its own (Batin, 2026-12-05).
         const LyricCardDialog::Who who{m_profile.known() ? m_profile.name() : QString(),
-                                       m_profile.known() ? m_profile.handle() : QString(), m_profile.avatar()};
+                                       m_profile.known() ? m_profile.handle() : QString(),
+                                       customAvatar().isNull() ? m_profile.avatar() : customAvatar()};
         new LyricCardDialog(lines, track.isEmpty() ? m_mpv.property("media-title").toString() : track, artist,
                             m_covers.get(id, ThumbnailCache::Size::Hero), who, this);
     };
@@ -5160,7 +5197,7 @@ void MainWindow::refreshProfileUser()
     const QString name = known ? m_profile.name() : qEnvironmentVariable("USERNAME");
     const QString counts = QStringLiteral("%1 playlists  ·  %2 songs and videos").arg(m_statLists->text(), m_statSongs->text());
     m_profilePage->setUser(name, known ? m_profile.handle() : QString(),
-                           m_profile.avatar(), known ? counts : counts + QStringLiteral("  ·  Open Discord to show your profile"));
+                           customAvatar().isNull() ? m_profile.avatar() : customAvatar(), known ? counts : counts + QStringLiteral("  ·  Open Discord to show your profile"));
 
     // The same face, small, at the top left.
     const qreal dpr = devicePixelRatioF();
@@ -5173,7 +5210,7 @@ void MainWindow::refreshProfileUser()
     QPainterPath circle;
     circle.addEllipse(QRectF(0, 0, 28, 28));
     p.setClipPath(circle);
-    const QPixmap avatar = m_profile.avatar();
+    const QPixmap avatar = customAvatar().isNull() ? m_profile.avatar() : customAvatar();
     if (avatar.isNull()) {
         p.fillRect(QRectF(0, 0, 28, 28), theme::c().raisedHover);
         QFont icons(QStringLiteral("Segoe Fluent Icons"));
@@ -8566,6 +8603,11 @@ void MainWindow::refreshPanel()
     } else {
         m_panel->setNext(QString(), QString(), QPixmap());
     }
+}
+
+QPixmap MainWindow::customAvatar() const
+{
+    return QPixmap(dataFile(QStringLiteral("profile-picture.png")));
 }
 
 void MainWindow::updateMedia()

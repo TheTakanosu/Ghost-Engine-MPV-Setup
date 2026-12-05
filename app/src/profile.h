@@ -170,6 +170,8 @@ public:
     std::function<void()> onOpenPlaying;
 
     void setBanner(const QPixmap &banner);   // null: none
+    // The banner's shape as it is shown now (width over height), for cropping one.
+    qreal bannerAspect() const;
     std::function<void(const QPoint &global)> onBannerMenu;
     // The song shown on the profile, with a few of its lines; no title hides it.
     void setFeatured(const QPixmap &cover, const QString &title, const QString &artist, const QString &lines);

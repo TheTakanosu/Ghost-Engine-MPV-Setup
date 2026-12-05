@@ -27,9 +27,18 @@ constexpr qreal kMaxZoom = 4;   // times the smallest zoom that still fills the 
 // never has an empty edge.
 class CoverCropDialog::Canvas : public QWidget {
 public:
-    explicit Canvas(const QImage &image) : m_original(image), m_image(image)
+    // `aspect`: the frame's width over its height (1 a square cover, wide
+    // for a banner); `round`: a circle, for a profile picture.
+    Canvas(const QImage &image, qreal aspect, bool round) : m_original(image), m_image(image), m_round(round)
     {
-        setFixedSize(kCanvas, kCanvas);
+        if (aspect >= 1) {
+            m_fw = aspect > 1 ? 600 : kFrame;
+            m_fh = m_fw / aspect;
+        } else {
+            m_fh = kFrame;
+            m_fw = m_fh * aspect;
+        }
+        setFixedSize(int(m_fw) + (kCanvas - kFrame), int(m_fh) + (kCanvas - kFrame));
         setCursor(Qt::OpenHandCursor);
         reset();
     }
@@ -38,7 +47,7 @@ public:
     void reset()
     {
         m_image = m_original;
-        m_fit = qreal(kFrame) / qMin(m_image.width(), m_image.height());
+        m_fit = fitFor(m_image);
         m_zoom = m_fit;
         m_center = QPointF(m_image.width() / 2.0, m_image.height() / 2.0);
         update();
@@ -51,7 +60,7 @@ public:
         const QPointF c = m_center;
         const int oldHeight = m_image.height();
         m_image = m_image.transformed(QTransform().rotate(90));
-        m_fit = qreal(kFrame) / qMin(m_image.width(), m_image.height());
+        m_fit = fitFor(m_image);
         m_center = QPointF(oldHeight - c.y(), c.x());
         setLevel(level);
     }
@@ -68,8 +77,8 @@ public:
 
     QImage cropped() const
     {
-        const qreal side = kFrame / m_zoom;
-        const QRectF source(m_center.x() - side / 2, m_center.y() - side / 2, side, side);
+        const qreal w = m_fw / m_zoom, h = m_fh / m_zoom;
+        const QRectF source(m_center.x() - w / 2, m_center.y() - h / 2, w, h);
         return m_image.copy(source.toRect().intersected(m_image.rect()));
     }
 
@@ -88,11 +97,14 @@ protected:
         QPainterPath outside;
         outside.addRect(rect());
         QPainterPath inside;
-        inside.addRoundedRect(frame, 12, 12);
+        if (m_round)
+            inside.addEllipse(frame);
+        else
+            inside.addRoundedRect(frame, 12, 12);
         p.fillPath(outside.subtracted(inside), QColor(0, 0, 0, 160));
         p.setPen(QPen(Qt::white, 2));
         p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(frame, 12, 12);
+        p.drawPath(inside);
     }
 
     void mousePressEvent(QMouseEvent *e) override
@@ -124,26 +136,32 @@ protected:
 private:
     QRectF frameRect() const
     {
-        return {(width() - kFrame) / 2.0, (height() - kFrame) / 2.0, qreal(kFrame), qreal(kFrame)};
+        return {(width() - m_fw) / 2.0, (height() - m_fh) / 2.0, m_fw, m_fh};
     }
+
+    // The smallest zoom at which the picture still covers the frame.
+    qreal fitFor(const QImage &image) const { return qMax(m_fw / image.width(), m_fh / image.height()); }
 
     void clamp()
     {
-        // Half the square, in picture pixels, must stay inside the picture.
-        const qreal half = kFrame / 2.0 / m_zoom;
-        m_center.setX(qBound(half, m_center.x(), m_image.width() - half));
-        m_center.setY(qBound(half, m_center.y(), m_image.height() - half));
+        // Half the frame, in picture pixels, must stay inside the picture.
+        const qreal halfW = m_fw / 2.0 / m_zoom, halfH = m_fh / 2.0 / m_zoom;
+        m_center.setX(qBound(halfW, m_center.x(), m_image.width() - halfW));
+        m_center.setY(qBound(halfH, m_center.y(), m_image.height() - halfH));
     }
 
     QImage m_original, m_image;
+    bool m_round = false;
+    qreal m_fw = kFrame, m_fh = kFrame;
     qreal m_fit = 1, m_zoom = 1;
     QPointF m_center, m_start, m_grab;
 };
 
-CoverCropDialog::CoverCropDialog(const QImage &image, QWidget *parent) : QDialog(parent)
+CoverCropDialog::CoverCropDialog(const QImage &image, QWidget *parent, qreal aspect, bool round, const QString &title)
+    : QDialog(parent)
 {
-    setWindowTitle("Choose a cover");
-    m_canvas = new Canvas(image);
+    setWindowTitle(title.isEmpty() ? QStringLiteral("Choose a cover") : title);
+    m_canvas = new Canvas(image, aspect, round);
 
     auto *zoom = new QSlider(Qt::Horizontal);
     zoom->setRange(0, 1000);

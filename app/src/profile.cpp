@@ -915,6 +915,13 @@ void ProfilePage::setTopVideos(const QList<Song> &)
 {
 }
 
+qreal ProfilePage::bannerAspect() const
+{
+    // At least 230 high when it has a banner (setBanner), the card's width.
+    const int w = qMax(m_head->width(), 600);
+    return qBound(2.0, qreal(w) / 230.0, 8.0);
+}
+
 void ProfilePage::setBanner(const QPixmap &banner)
 {
     m_head->banner = banner;
