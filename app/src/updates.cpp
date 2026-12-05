@@ -599,6 +599,7 @@ const QList<QPair<QString, QStringList>> &allNotes()
             "Your profile's banner can be placed like a playlist's cover, and you can pick your own profile picture (or go back to Discord's).",
             "On a video's page the suggestions beside it go on as you scroll down, and F5 brings new ones.",
             "Scrolling the Share lyrics window no longer changes a slider or list the pointer passes over.",
+            "The video page no longer shows mpv's \"Drop files or URLs\" screen when nothing is playing: the video's picture stays.",
             "A new library starts with Import from Spotify and Search. The Discord bot is retired: the app does everything it did, and more. Lists it made still open.",
         }},
     };
