@@ -22,7 +22,9 @@ local SAFE = 120         -- seconds an address must still be good for
 local ready = {}         -- video id -> answer
 local order = {}         -- ids in the order they were answered
 local asking = {}        -- video id -> true while yt-dlp runs
+local waiting = {}       -- video id -> what to do when its answer comes (a song opened meanwhile)
 local timer = nil
+local watched = nil      -- the next entry as last seen, to notice the queue changing it
 
 local ID = string.rep("[%w_-]", 11)
 
@@ -77,9 +79,12 @@ local function ask(id)
         playback_only = false,
     }, function(ok, result)
         asking[id] = nil
+        local after = waiting[id]
+        waiting[id] = nil
         local json = ok and result and result.status == 0 and utils.parse_json(result.stdout or "")
         if type(json) ~= "table" then
             mp.msg.verbose("prefetch: no answer for " .. id)
+            if after then after() end
             return
         end
         -- One stream over https only: a merged video+audio pick, a live
@@ -88,6 +93,7 @@ local function ask(id)
         if type(url) ~= "string" or not url:find("^https://") or json.requested_formats
                 or json.is_live or json.fragments then
             mp.msg.verbose("prefetch: " .. id .. " is not a single stream, left to ytdl_hook")
+            if after then after() end
             return
         end
         keep(id, {
@@ -99,15 +105,37 @@ local function ask(id)
             json = json,
         })
         mp.msg.verbose("prefetch: " .. id .. " ready")
+        if after then after() end
     end)
 end
 
--- The entry after the playing one, if it is a song of this list.
+-- The entry after the playing one; after the last, the first when the list
+-- loops (Ghost's lists do, loop-playlist=inf).
 local function next_entry()
     local pos = mp.get_property_number("playlist-playing-pos", -1)
     local count = mp.get_property_number("playlist-count", 0)
-    if pos < 0 or pos + 1 >= count then return nil end
-    return pos + 1, mp.get_property("playlist/" .. (pos + 1) .. "/filename")
+    if pos < 0 or count < 2 then return nil end
+    local next_pos = pos + 1
+    if next_pos >= count then
+        if mp.get_property("loop-playlist", "no") == "no" then return nil end
+        next_pos = 0
+    end
+    return next_pos, mp.get_property("playlist/" .. next_pos .. "/filename")
+end
+
+-- Asks for the next entry: a YouTube address at once, a search through
+-- songmatch.lua, which answers with ghost-upcoming once it has the video.
+local function ask_next()
+    if not songs_as_sound(mp.get_property("path", "")) then return end
+    local next_pos, filename = next_entry()
+    watched = filename
+    if not next_pos then return end
+    local id = video_id(filename)
+    if id then
+        ask(id)
+    elseif (filename or ""):find("^ytdl://ytsearch") then
+        mp.commandv("script-message", "ghost-resolve-next", tostring(next_pos))
+    end
 end
 
 -- A plain YouTube entry is asked for a few seconds into the song, after its
@@ -115,13 +143,20 @@ end
 -- found its video (ghost-upcoming).
 mp.register_event("file-loaded", function()
     if timer then timer:kill() end
+    watched = nil
     timer = mp.add_timeout(AFTER, function()
         timer = nil
-        if not songs_as_sound(mp.get_property("path", "")) then return end
-        local _, filename = next_entry()
-        local id = video_id(filename)
-        if id then ask(id) end
+        ask_next()
     end)
+end)
+
+-- The queue (Play next, Add to queue), a shuffle or a reorder can put
+-- another song next after it was asked for: looked at every few seconds
+-- (one property read), and the new one asked for.
+mp.add_periodic_timer(3, function()
+    if timer or mp.get_property_native("idle-active") then return end
+    local _, filename = next_entry()
+    if filename ~= watched then ask_next() end
 end)
 
 mp.register_script_message("ghost-upcoming", function(pos, url)
@@ -143,12 +178,34 @@ local tags = nil
 -- search, before ytdl_hook (10) would ask yt-dlp for it. ghost.lua's hook at
 -- 9 sets a file-local format only for videos, which are left alone here, so
 -- the two do not depend on each other's order.
-mp.add_hook("on_load", 9, function()
+local use
+
+mp.add_hook("on_load", 9, function(hook)
     tags = nil
     local path = mp.get_property("path", "")
     if path:lower():match("%.m3u8?$") then return end
     local id = video_id(mp.get_property("stream-open-filename", ""))
-    local answer = id and ready[id]
+    if not id then return end
+    -- Skipped to before its answer came: that answer is waited for (it is
+    -- already on its way) rather than asking yt-dlp a second time.
+    if not ready[id] and asking[id] and songs_as_sound(path) then
+        hook:defer()
+        local done = false
+        local function go()
+            if done then return end
+            done = true
+            use(id, path)
+            hook:cont()
+        end
+        waiting[id] = go
+        mp.add_timeout(8, go)
+        return
+    end
+    use(id, path)
+end)
+
+function use(id, path)
+    local answer = ready[id]
     if not answer then return end
     ready[id] = nil
     for i, kept in ipairs(order) do
@@ -184,7 +241,7 @@ mp.add_hook("on_load", 9, function()
     end
     mp.set_property("stream-open-filename", answer.url)
     mp.msg.info("prefetch: " .. id .. " opened from its answer, no wait")
-end)
+end
 
 mp.add_hook("on_preloaded", 11, function()
     if not tags then return end

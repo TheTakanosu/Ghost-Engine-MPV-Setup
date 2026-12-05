@@ -475,11 +475,12 @@ mp.add_hook("on_load", 8, function(hook)
     resolve(query, title, is_audio_list() and not single, use)
 end)
 
--- Resolve the next entry while this one plays.
-mp.register_event("file-loaded", function()
-    local next_pos = mp.get_property_number("playlist-playing-pos", -1) + 1
+-- Resolve the next entry while this one plays; prefetch.lua names it too
+-- (ghost-resolve-next) when the queue has put another song next, or the
+-- list goes round to its first.
+local function resolve_next(next_pos)
     local count = mp.get_property_number("playlist-count", 0)
-    if next_pos <= 0 or next_pos >= count then return end
+    if not next_pos or next_pos < 0 or next_pos >= count then return end
 
     -- Once found, prefetch.lua asks yt-dlp for its stream ahead of time.
     -- resolve() answers at once for a search already done, and joins one
@@ -492,4 +493,13 @@ mp.register_event("file-loaded", function()
             end
         end)
     end
+end
+
+mp.register_event("file-loaded", function()
+    local pos = mp.get_property_number("playlist-playing-pos", -1)
+    if pos >= 0 then resolve_next(pos + 1) end
+end)
+
+mp.register_script_message("ghost-resolve-next", function(pos)
+    resolve_next(tonumber(pos))
 end)
