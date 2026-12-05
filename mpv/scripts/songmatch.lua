@@ -25,7 +25,12 @@ local utils = require 'mp.utils'
 
 local YTDLP = mp.find_config_file("yt-dlp.exe") or "yt-dlp"
 local GIVE_UP_AFTER = 15     -- seconds before an unanswered search plays as is
-local LONGEST = 15 * 60      -- anything longer is a compilation, not the song
+-- Anything longer is a compilation, not the song. It was 15 minutes, which
+-- skipped every long piece: a 23-minute concerto movement from a Spotify list
+-- never played (Batin, 2026-12-05). A compilation now has to say so in its
+-- title (see VARIANTS: "full album", "1 hour", "megamix"...) to be passed over
+-- under an hour.
+local LONGEST = 60 * 60
 
 -- Normalised forms (see norm below). A word counts only when the track name
 -- does not contain it too, so "Gitme Demem (Akustik)" may still be acoustic.
@@ -34,6 +39,8 @@ local VARIANTS = {
     "slowed", "sped up", "speed up", "speedup", "reverb", "nightcore", "8d",
     "cover", "remix", "acoustic", "akustik", "karaoke", "instrumental",
     "extended", "bass boosted", "1 hour", "1 saat",
+    "full album", "tam album", "playlist", "compilation",
+    "megamix", "mashup", "hours", "saatlik", "loop", "best of", "en iyi sarkilar",
 }
 
 -- Shortest YouTube name that may stand for a longer Spotify one (see same_artist).
@@ -122,7 +129,7 @@ local function split_title(query, title)
         if not dash then return nil end
         local artists, track = title:sub(1, dash - 1), title:sub(dash + 3)
         if query == track .. " " .. artists then
-            return track, artists:match("^([^,]+)")
+            return track, artists:match("^([^,]+)"), artists
         end
         from = dash + 1
     end
@@ -201,7 +208,10 @@ end
 -- Playback then fails once, ghost.lua retries it with node (cookies.lua) and
 -- it opens; with expired cookies the failures are what makes cookies.lua say
 -- so, where a skip would not.
-local function credited(id, artist, done)
+-- `everyone` is the whole credit ("Tchaikovsky, Evgeny Kissin, Berlin
+-- Philharmonic"): a classical piece names its composer first while the
+-- upload is the performer's, so any one of them will do (2026-12-05).
+local function credited(id, artist, done, everyone)
     if not artist then done(true) return end
     local args = {YTDLP, "--no-warnings", "-J"}
     local cookies = mp.find_config_file("cookies.txt")
@@ -240,7 +250,13 @@ local function credited(id, artist, done)
             done(has(said, "confirm your age") or has(said, "age-restricted"))
             return
         end
-        done(same_artist(table.concat({info.artist or "", info.uploader or "", info.channel or ""}, "|"), artist))
+        local said = table.concat({info.artist or "", info.uploader or "", info.channel or ""}, "|")
+        if same_artist(said, artist) then done(true) return end
+        for name in (everyone or ""):gmatch("[^,]+") do
+            name = name:match("^%s*(.-)%s*$")
+            if name ~= "" and same_artist(said, name) then done(true) return end
+        end
+        done(false)
     end)
 end
 
@@ -299,7 +315,7 @@ local function resolve(query, title, audio, done)
     end
     pending[key] = {done}
 
-    local track, artist = split_title(query, title)
+    local track, artist, everyone = split_title(query, title)
     -- Without the bot's "<artist> - <track>" title there is nothing to check a
     -- candidate against, and an unchecked pick is worse than YouTube's own.
     if not track then
@@ -350,7 +366,7 @@ local function resolve(query, title, audio, done)
             if yes then finish(key, id, query) return end
             mp.msg.verbose(id .. " is not by " .. artist .. ", searching youtube")
             plain_search()
-        end)
+        end, everyone)
     end)
 end
 
