@@ -1,7 +1,7 @@
 # Ghost Engine - the desktop app: a playlist library, editor and settings for
 # the mpv setup next to it. Qt Widgets only, so it stays a small window.
 cmake_minimum_required(VERSION 3.21)
-project(GhostEngine VERSION 1.7.0 LANGUAGES CXX)
+project(GhostEngine VERSION 1.7.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -41,6 +41,7 @@ qt_add_executable(GhostEngine WIN32
     src/profile.h src/profile.cpp
     src/wrapped.h src/wrapped.cpp
     src/lyriccard.h src/lyriccard.cpp
+    src/autoscroll.h src/autoscroll.cpp
     src/updates.h src/updates.cpp
     src/traymenu.h src/traymenu.cpp
     src/island.h src/island.cpp

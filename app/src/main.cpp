@@ -1,3 +1,4 @@
+#include "autoscroll.h"
 #include "mainwindow.h"
 #include "theme.h"
 
@@ -120,6 +121,9 @@ int main(int argc, char *argv[])
 
     theme::apply(app);
     MainWindow window;
+    // The middle button scrolls any page. After the window: the app's
+    // filters run newest first, and a click that stops it must reach no one.
+    AutoScroll autoScroll;
 
     QLocalServer server;
     QLocalServer::removeServer(QString::fromLatin1(kInstancePipe));

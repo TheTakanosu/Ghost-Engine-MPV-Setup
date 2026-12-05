@@ -563,6 +563,9 @@ const QList<QPair<QString, QStringList>> &allNotes()
             "Long pieces (concertos, long mixes) play instead of being skipped; full albums and compilations are still left out.",
             "Fixes: cookies.txt is no longer rewritten (and signed out) by the player; a video's sound comes back after a long pause; removing the playing list's songs updates \"N of M\"; no list springs up at a playlist's end; the Recommended handle lets go of the mouse; the artist card says followers; less memory for artist pictures.",
         }},
+        {QStringLiteral("1.7.1"), {
+            "Scroll with the middle button, as in a browser: click the wheel on any page, move the mouse above or below the mark to scroll that way (faster the farther you go), and click again or press Escape to stop. Or hold the wheel down and drag. A tab's middle click still closes it.",
+        }},
     };
     return notes;
 }
