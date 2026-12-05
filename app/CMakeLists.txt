@@ -39,6 +39,7 @@ qt_add_executable(GhostEngine WIN32
     src/channelheader.h src/channelheader.cpp
     src/searchpopup.cpp
     src/elidedlabel.h
+    src/wheelguard.h
     src/shortcuts.h src/shortcuts.cpp
     src/profile.h src/profile.cpp
     src/wrapped.h src/wrapped.cpp

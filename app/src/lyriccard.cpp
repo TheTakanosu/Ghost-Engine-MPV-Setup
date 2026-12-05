@@ -1,4 +1,5 @@
 #include "lyriccard.h"
+#include "wheelguard.h"
 
 #include "icons.h"
 #include "settings.h"
@@ -817,6 +818,9 @@ LyricCardDialog::LyricCardDialog(const QString &lines, const QString &title, con
             m_note->setText(QStringLiteral("No picture on the clipboard."));
     });
     pasteKey->setContext(Qt::WidgetWithChildrenShortcut);
+
+    // The wheel over the form scrolls it, not the slider or list under the pointer.
+    WheelGuard::protect(formHolder);
 
     host->installEventFilter(this);
     fitToHost();
