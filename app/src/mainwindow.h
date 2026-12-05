@@ -555,6 +555,13 @@ private:
     QTimer m_panelSoon;
     void refreshPanel();
     void updatePanelVisibility();
+    // The queue at the right, in the now playing view's place.
+    void refreshQueue();
+    void setQueueOpen(bool open);
+    class QueuePanel *m_queuePanel = nullptr;
+    QWidget *m_rightPane = nullptr;
+    class QStackedLayout *m_rightStack = nullptr;
+    bool m_queueOpen = false;
     // A song of a song list played as its music video, and back.
     bool songVideo() const;
     void setSongVideo(bool on);

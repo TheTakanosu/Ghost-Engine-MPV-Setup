@@ -38,6 +38,7 @@ public:
     // A video (a YouTuber's, not a song) has no lyrics: the microphone hides.
     void setLyricsShown(bool shown);
     void setPanelOpen(bool open);
+    void setQueueOpen(bool open);
     // "Pick up where you left off": while nothing plays, the last song stands
     // here, paused at its second, and play starts it again (onResume). An
     // empty title takes it away.
@@ -65,6 +66,8 @@ signals:
     void toggleLyrics();
     // The now playing view at the right: shown or hidden.
     void togglePanel();
+    // The queue at the right (Spotify's): shown or hidden.
+    void toggleQueue();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -102,6 +105,7 @@ private:
     QAbstractButton *m_speaker;
     class QPushButton *m_lyrics;
     class QPushButton *m_panel;
+    class QPushButton *m_queue;
     bool m_dragging = false;
     struct Resume { QString title, subtitle, coverId; double at = 0, duration = 0; } m_resume;
 };

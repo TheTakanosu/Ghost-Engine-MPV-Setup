@@ -17,6 +17,8 @@
 #include "videopage.h"
 #include "icons.h"
 #include "nowplaying.h"
+#include "queuepanel.h"
+#include <QStackedLayout>
 #include "theme.h"
 #include "tiles.h"
 
@@ -978,7 +980,15 @@ MainWindow::MainWindow()
     m_panel = new NowPlayingPanel;
     m_rightSplit = new QSplitter(Qt::Horizontal);
     m_rightSplit->addWidget(mainPanel);
-    m_rightSplit->addWidget(m_panel);
+    // The queue takes its place when asked for (Batin, 2026-12-05: as
+    // Spotify's): one pane, two pages, the width shared.
+    m_queuePanel = new QueuePanel;
+    m_rightPane = new QWidget;
+    m_rightStack = new QStackedLayout(m_rightPane);
+    m_rightStack->setContentsMargins(0, 0, 0, 0);
+    m_rightStack->addWidget(m_panel);
+    m_rightStack->addWidget(m_queuePanel);
+    m_rightSplit->addWidget(m_rightPane);
     m_rightSplit->setStretchFactor(0, 1);
     m_rightSplit->setStretchFactor(1, 0);
     m_rightSplit->handle(1)->installEventFilter(this);
@@ -986,10 +996,87 @@ MainWindow::MainWindow()
     m_rightSplit->setChildrenCollapsible(false);
     m_rightSplit->setSizes({940, 340});
     m_panelOpen = QSettings().value("panel/open", true).toBool();
+    m_queueOpen = QSettings().value("panel/queue", false).toBool();
     m_panel->onClose = [this] {
         m_panelOpen = false;
         QSettings().setValue("panel/open", false);
         updatePanelVisibility();
+    };
+    m_queuePanel->onClose = m_panel->onClose;
+    m_queuePanel->onTab = [this] { refreshQueue(); };
+    m_queuePanel->onPlay = [this](int index) {
+        // A song further down the list: what was queued before it is not
+        // skipped (syncQueue drops queued songs behind the playing one) but
+        // moved to play right after it, as Spotify keeps its queue.
+        const QVariantList entries = m_mpv.property("playlist").toList();
+        const int pos = m_mpv.property("playlist-pos").toInt();
+        if (index < 0 || index >= entries.size())
+            return;
+        QList<qint64> ids;
+        for (const QVariant &v : entries)
+            ids << v.toMap().value("id").toLongLong();
+        const qint64 target = ids[index];
+        if (!m_queueIds.contains(target)) {
+            for (int i = index - 1; i > pos; --i) {
+                if (!m_queueIds.contains(ids[i]))
+                    continue;
+                // Each goes right after the target, the later ones first, so
+                // they keep their order. mpv puts it before the entry named.
+                const int from = int(ids.indexOf(ids[i]));
+                const int before = int(ids.indexOf(target)) + 1;
+                m_mpv.command({"playlist-move", from, before});
+                const qint64 moved = ids.takeAt(from);
+                ids.insert(before > from ? before - 1 : before, moved);
+            }
+        }
+        m_mpv.command({"playlist-play-index", int(ids.indexOf(target))});
+    };
+    m_queuePanel->onRemove = [this](int index) { m_mpv.command({"playlist-remove", index}); };
+    m_queuePanel->onClearQueue = [this] {
+        // From the end, so the places hold; the playing one stays.
+        const QVariantList entries = m_mpv.property("playlist").toList();
+        const int pos = m_mpv.property("playlist-pos").toInt();
+        for (int i = int(entries.size()) - 1; i > pos; --i)
+            if (m_queueIds.contains(entries[i].toMap().value("id").toLongLong()))
+                m_mpv.command({"playlist-remove", i});
+        toast("Queue cleared");
+    };
+    const auto recentEntry = [this](int index) -> std::optional<PlaylistEntry> {
+        const QList<ListeningStats::Entry> history = m_stats.history();
+        if (index < 0 || index >= history.size() || history[index].id.isEmpty())
+            return std::nullopt;
+        const ListeningStats::Entry &e = history[index];
+        return PlaylistEntry{e.artist.isEmpty() ? e.title : e.artist + QStringLiteral(" - ") + e.title,
+                             QStringLiteral("https://www.youtube.com/watch?v=") + e.id, {}};
+    };
+    m_queuePanel->onPlayRecent = [this, recentEntry](int index) {
+        // As Spotify: it plays now, and the list goes on after it.
+        if (const auto e = recentEntry(index)) {
+            queueSongs({*e}, true);
+            m_mpv.command({"playlist-next"});
+        }
+    };
+    m_queuePanel->onQueueRecent = [this, recentEntry](int index) {
+        if (const auto e = recentEntry(index))
+            queueSongs({*e}, false);
+    };
+    m_queuePanel->onArtist = [this](int index, bool recent) {
+        if (recent) {
+            const QList<ListeningStats::Entry> history = m_stats.history();
+            if (index >= 0 && index < history.size())
+                goToArtist(history[index].artist);
+            return;
+        }
+        const QVariantList entries = m_mpv.property("playlist").toList();
+        if (index >= 0 && index < entries.size()) {
+            const QVariantMap e = entries[index].toMap();
+            QString title = e.value("title").toString();
+            if (title.isEmpty())
+                title = m_queueTitles.value(e.value("filename").toString());
+            const QString artist = splitTitle(title).second;
+            if (!artist.isEmpty())
+                goToArtist(artist);
+        }
     };
     m_panel->onSwitchVideo = [this] { setSongVideo(!(songVideo() && !panelVideo())); };
     m_panel->onMiniVideo = [this] { setPanelVideo(!panelVideo()); };
@@ -1302,7 +1389,19 @@ MainWindow::MainWindow()
     };
     connect(m_nowPlaying, &NowPlayingBar::openPlaying, this, &MainWindow::openPlayingList);
     connect(m_nowPlaying, &NowPlayingBar::toggleLyrics, this, &MainWindow::toggleLyrics);
+    connect(m_nowPlaying, &NowPlayingBar::toggleQueue, this, [this] {
+        // Open on the queue: closes. Else the queue, the pane opened if shut.
+        setQueueOpen(!(m_panelOpen && m_queueOpen));
+    });
     connect(m_nowPlaying, &NowPlayingBar::togglePanel, this, [this] {
+        // Open on the queue: back to the now playing view, still open.
+        if (m_panelOpen && m_queueOpen) {
+            m_queueOpen = false;
+            QSettings().setValue("panel/queue", false);
+            updatePanelVisibility();
+            refreshPanel();
+            return;
+        }
         m_panelOpen = !m_panelOpen;
         QSettings().setValue("panel/open", m_panelOpen);
         updatePanelVisibility();
@@ -1538,7 +1637,7 @@ MainWindow::MainWindow()
     });
     connect(&m_covers, &ThumbnailCache::ready, this, repaint);
     connect(&m_covers, &ThumbnailCache::ready, this, [this] {
-        if (m_panel->isVisible())
+        if (m_panel->isVisible() || m_queuePanel->isVisible())
             m_panelSoon.start();
         if (m_pages->currentWidget() == m_profileScroll)
             m_profileSoon.start();
@@ -8281,11 +8380,14 @@ void MainWindow::updatePanelVisibility()
     const bool playing = m_mpv.connected() && !m_mpv.property("path").toString().isEmpty();
     // Not over a video: its page has the list at its side already.
     const bool was = m_panel->isVisible();
+    const bool queueWas = m_queuePanel->isVisible();
     // The music side's: on the YouTube side the island leads back to what
     // plays (Batin, 2026-11-20).
-    m_panel->setVisible(m_panelOpen && playing && !m_youtubeLayout && m_pages->currentWidget() != m_videoPage && !m_videoFull && panelFits());
-    m_nowPlaying->setPanelOpen(m_panelOpen);
-    if (m_panel->isVisible() && !was)
+    m_rightStack->setCurrentWidget(m_queueOpen ? static_cast<QWidget *>(m_queuePanel) : m_panel);
+    m_rightPane->setVisible(m_panelOpen && playing && !m_youtubeLayout && m_pages->currentWidget() != m_videoPage && !m_videoFull && panelFits());
+    m_nowPlaying->setPanelOpen(m_panelOpen && !m_queueOpen);
+    m_nowPlaying->setQueueOpen(m_panelOpen && m_queueOpen);
+    if ((m_panel->isVisible() && !was) || (m_queuePanel->isVisible() && !queueWas))
         m_panelSoon.start();   // filled again once it is back
 }
 
@@ -8313,6 +8415,8 @@ void MainWindow::refreshPanel()
     m_nowPlaying->setLyricsShown(!videoPlaying);
     m_panel->setChannelMode(videoPlaying);
     updatePanelVisibility();
+    if (m_queuePanel->isVisible())
+        refreshQueue();
     if (!m_panel->isVisible())
         return;
     const QString path = m_mpv.property("path").toString();
@@ -8377,6 +8481,109 @@ void MainWindow::refreshPanel()
     } else {
         m_panel->setNext(QString(), QString(), QPixmap());
     }
+}
+
+void MainWindow::setQueueOpen(bool open)
+{
+    // As Spotify's queue button: opens the pane on the queue, or closes it.
+    m_queueOpen = open;
+    m_panelOpen = open;
+    QSettings().setValue("panel/queue", open);
+    QSettings().setValue("panel/open", open);
+    updatePanelVisibility();
+    if (open) {
+        refreshQueue();
+        if (!panelFits())
+            toast("Make the window wider to see the queue");
+    }
+}
+
+void MainWindow::refreshQueue()
+{
+    if (!m_queuePanel || !m_queuePanel->isVisible())
+        return;
+    using Row = QueuePanel::Row;
+    const auto header = [](const QString &title, const QString &button = QString()) {
+        Row r;
+        r.kind = Row::Header;
+        r.title = title;
+        r.artist = button;
+        return r;
+    };
+    QList<Row> rows;
+    if (m_queuePanel->recentShown()) {
+        // The listening history, newest first: what Settings > Privacy keeps.
+        const QList<ListeningStats::Entry> history = m_stats.history();
+        QSet<QString> seen;   // each once, where it last played (a video watched five times was five rows)
+        for (int i = 0; i < history.size() && rows.size() < 50; ++i) {
+            const ListeningStats::Entry &e = history[i];
+            const QString key = e.id.isEmpty() ? e.artist + QLatin1Char('|') + e.title : e.id;
+            if (seen.contains(key))
+                continue;
+            seen.insert(key);
+            Row r;
+            r.title = e.title;
+            r.artist = e.artist;
+            r.index = i;
+            r.cover = m_covers.get(e.id, ThumbnailCache::Size::Card);
+            rows << r;
+        }
+        if (rows.isEmpty())
+            rows << header(ListeningStats::keepsHistory() ? QStringLiteral("Nothing played yet")
+                                                          : QStringLiteral("History is off (Settings > Privacy)"));
+        m_queuePanel->setRecent(rows);
+        return;
+    }
+    const QVariantList entries = m_mpv.property("playlist").toList();
+    const int pos = m_mpv.property("playlist-pos").toInt();
+    const auto song = [this, &entries, pos](int i) {
+        const QVariantMap e = entries[i].toMap();
+        const QString target = e.value("filename").toString();
+        QString title = e.value("title").toString();
+        if (title.isEmpty())
+            title = m_queueTitles.value(target, m_autoplayTitles.value(target, m_suggestedTitles.value(target)));
+        auto [track, artist] = splitTitle(title);
+        if (i == pos) {
+            // The playing one as the bar names it (mpv's own title for a video).
+            const auto [playingArtist, playingTrack] = playingSong();
+            track = playingTrack.isEmpty() ? m_mpv.property("media-title").toString() : playingTrack;
+            artist = playingArtist;
+        }
+        Row r;
+        r.title = track.isEmpty() ? target : track;
+        r.artist = artist;
+        r.index = i;
+        r.playing = i == pos;
+        r.queued = m_queueIds.contains(e.value("id").toLongLong());
+        r.suggested = !r.queued && m_autoplayTitles.contains(target);
+        r.cover = m_covers.get(idForTarget(target), ThumbnailCache::Size::Card);
+        return r;
+    };
+    if (pos >= 0 && pos < entries.size()) {
+        rows << header(QStringLiteral("Now playing"));
+        rows << song(pos);
+    }
+    QList<Row> queued, rest;
+    for (int i = qMax(0, pos + 1); i < entries.size(); ++i) {
+        const bool inQueue = m_queueIds.contains(entries[i].toMap().value("id").toLongLong());
+        if (inQueue)
+            queued << song(i);
+        else if (rest.size() < 50)   // a thousand-song list: the next fifty, as Spotify shows
+            rest << song(i);
+    }
+    if (!queued.isEmpty()) {
+        rows << header(QStringLiteral("Next in queue"), QStringLiteral("Clear queue"));
+        rows << queued;
+    }
+    if (!rest.isEmpty()) {
+        const QString list = playingListPath();
+        const QString name = list.isEmpty() ? QString() : Playlist::peek(list).name;
+        rows << header(name.isEmpty() ? QStringLiteral("Next up") : QStringLiteral("Next from: ") + name);
+        rows << rest;
+    }
+    if (rows.isEmpty())
+        rows << header(QStringLiteral("Nothing is playing"));
+    m_queuePanel->setQueue(rows);
 }
 
 bool MainWindow::songVideo() const
@@ -9826,7 +10033,13 @@ void MainWindow::syncQueue()
             m_queueTitles.clear();
         return;
     }
-    // Played: out of the list, from the end so the places hold.
+    // Played: out of the list, from the end so the places hold. Only when
+    // the list and the place agree: mpv sends them one by one, and a new
+    // place read against the list before a move took a song that was not
+    // played for a queued one and removed it (2026-12-05, a song clicked in
+    // the queue view, the queued one moved after it).
+    if (pos < 0 || pos >= entries.size() || !entries[pos].toMap().value("current").toBool())
+        return;
     for (int i = qMin(pos, int(entries.size())) - 1; i >= 0; --i) {
         const qint64 id = entries[i].toMap().value("id").toLongLong();
         if (m_queueIds.contains(id)) {

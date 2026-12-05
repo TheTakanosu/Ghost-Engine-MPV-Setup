@@ -250,6 +250,12 @@ NowPlayingBar::NowPlayingBar(MpvClient *mpv, ThumbnailCache *covers, QWidget *pa
     m_panel->setCursor(Qt::PointingHandCursor);
     connect(m_panel, &QPushButton::clicked, this, &NowPlayingBar::togglePanel);
     right->addWidget(m_panel);
+    m_queue = new QPushButton(QString(QChar(0xE8FD)));   // lines of a list
+    m_queue->setObjectName("glyph");
+    m_queue->setToolTip("Queue");
+    m_queue->setCursor(Qt::PointingHandCursor);
+    connect(m_queue, &QPushButton::clicked, this, &NowPlayingBar::toggleQueue);
+    right->addWidget(m_queue);
     m_lyrics = new QPushButton(QString(QChar(0xE720)));   // a microphone
     m_lyrics->setObjectName("glyph");
     m_lyrics->setToolTip("Lyrics");
@@ -418,6 +424,11 @@ void NowPlayingBar::setPanelOpen(bool open)
     theme::style(m_panel, open ? QStringLiteral("color: @accentText;") : QString());
 }
 
+void NowPlayingBar::setQueueOpen(bool open)
+{
+    theme::style(m_queue, open ? QStringLiteral("color: @accentText;") : QString());
+}
+
 void NowPlayingBar::setVolumeNumber(bool shown)
 {
     m_volumeNumber->setText(QStringLiteral("%1%").arg(m_volume->value()));
@@ -545,7 +556,7 @@ void NowPlayingBar::resizeEvent(QResizeEvent *event)
     const QMargins m = layout()->contentsMargins();
     const int column = (width() - m.left() - m.right() - 2 * 16) * 3 / 10;
     int others = m_volumeNumber->width() + 6;
-    for (QWidget *w : std::initializer_list<QWidget *>{m_panel, m_lyrics, m_speaker})
+    for (QWidget *w : std::initializer_list<QWidget *>{m_panel, m_queue, m_lyrics, m_speaker})
         others += w->sizeHint().width() + m_rightBox->layout()->spacing();
     // As wide as "130%" in its bold font at this zoom: a fixed 46 px cut the
     // sign off zoomed in.

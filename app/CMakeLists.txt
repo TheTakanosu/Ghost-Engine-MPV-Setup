@@ -29,6 +29,7 @@ qt_add_executable(GhostEngine WIN32
     src/videopage.h src/videopage.cpp
     src/songinfo.h src/songinfo.cpp
     src/nowplayingpanel.h src/nowplayingpanel.cpp
+    src/queuepanel.h src/queuepanel.cpp
     src/ytmusic.h src/ytmusic.cpp
     src/searchpage.h src/searchpage.cpp
     src/listheader.h src/listheader.cpp
