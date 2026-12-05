@@ -1737,6 +1737,8 @@ MainWindow::MainWindow()
             m_markSoon.start();
         if (name == "playlist" || name == "playlist-pos")
             syncQueue();
+        if (name == "playlist-count")
+            placeSurface();   // an empty mpv shows no picture
         if (name == "loop-file")
             m_videoPage->setRepeat(mpvLooping(m_mpv.property("loop-file")));
         // A video stops at its end rather than going on by itself; songs go
@@ -7648,7 +7650,9 @@ void MainWindow::play(const QString &path, bool shuffle, int startAt, const QVec
              // compositor as a layer of its own (flip): as a layer, the cut
              // the app makes at the page's top edge reached it a frame late
              // and a strip of the video showed above the page while scrolling.
-             << "--d3d11-flip=no";
+             << "--d3d11-flip=no"
+             // Nothing loaded: black, not mpv's logo and "Drop files or URLs".
+             << "--script-opts-append=osc-idlescreen=no";
     args << "--" << path;
     // From mpv's own folder, the way a double-click on the .m3u starts it, so
     // its scripts and the presence agent behave the same.
@@ -7889,8 +7893,13 @@ void MainWindow::placeSurface()
         m_pictureAway = true;
     // Listening only: no picture to show, on the page or in the corner.
     // A tab's cover too: its picture is the cover until Play.
+    // Or nothing loaded at all (the list stopped, a tab closed): mpv's own
+    // "Drop files or URLs" screen stood where the video was (Batin,
+    // 2026-12-06). Its list empties when it stops; between two files it
+    // does not, so the picture does not blink from one to the next.
+    const bool empty = m_mpv.connected() && m_mpv.property("playlist-count").toInt() == 0;
     const bool listen = (m_videoPage->listenOnly() && !m_mpv.property("user-data/ghost/audio").toBool()) ||
-                        m_videoPage->coverShown();
+                        m_videoPage->coverShown() || empty;
     const bool mini = video && !onPage && !inPanel && !m_miniClosed && !m_pictureAway && !listen;
     QWidget *miniWindow = m_videoPage->miniWindow();
     if ((m_surfaceDrag || m_surfaceHeld) && (onPage || inPanel)) {
