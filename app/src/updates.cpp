@@ -602,6 +602,12 @@ const QList<QPair<QString, QStringList>> &allNotes()
             "The video page no longer shows mpv's \"Drop files or URLs\" screen when nothing is playing: the video's picture stays.",
             "A new library starts with Import from Spotify and Search. The Discord bot is retired: the app does everything it did, and more. Lists it made still open.",
         }},
+        {QStringLiteral("1.7.6"), {
+            "Opened with Windows before the network is up? Home, a search and Following say YouTube can't be reached yet, and fill in by themselves as soon as it can.",
+            "Settings > Backup: your lists, listening history, profile pictures, playlist covers and settings in one zip, to keep or to take to another PC. Restore puts them back (what you had is kept first).",
+            "Following can import your YouTube subscriptions: Google Takeout gives them as a file, and the link at the top of Following shows how.",
+            "A new library shows only the welcome, without empty counts and shelves.",
+        }},
     };
     return notes;
 }
