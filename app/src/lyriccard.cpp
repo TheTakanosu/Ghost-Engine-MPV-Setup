@@ -26,6 +26,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
+#include <QShortcut>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSlider>
@@ -751,6 +752,17 @@ LyricCardDialog::LyricCardDialog(const QString &lines, const QString &title, con
     connect(close, &QPushButton::clicked, this, &QWidget::close);
     connect(closeX, &QPushButton::clicked, this, &QWidget::close);
 
+    // Escape and Ctrl+V wherever the focus is in it (a combo box kept
+    // Escape to itself); the lines box keeps Ctrl+V for its own text.
+    // Escape is the app's too (leaving full screen): taken before its
+    // shortcut sees it, while this is open (see eventFilter).
+    qApp->installEventFilter(this);
+    auto *pasteKey = new QShortcut(QKeySequence::Paste, this, this, [this] {
+        if (!usePicture(QApplication::clipboard()->image()))
+            m_note->setText(QStringLiteral("No picture on the clipboard."));
+    });
+    pasteKey->setContext(Qt::WidgetWithChildrenShortcut);
+
     host->installEventFilter(this);
     fitToHost();
     raise();
@@ -772,6 +784,11 @@ bool LyricCardDialog::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == parentWidget() && event->type() == QEvent::Resize)
         fitToHost();
+    if (event->type() == QEvent::ShortcutOverride && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape &&
+        isVisible() && (QApplication::focusWidget() == this || isAncestorOf(QApplication::focusWidget()))) {
+        close();
+        return true;
+    }
     return QWidget::eventFilter(watched, event);
 }
 
