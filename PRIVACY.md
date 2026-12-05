@@ -23,6 +23,7 @@ Discord bot is a separate project.
 | Player settings and `cookies.txt`, if you add one | the mpv folder (`C:\mpv` by default); yt-dlp is given a copy in `%TEMP%`, so the file itself is never rewritten |
 | A short log of what the player did, only if you turn it on in mpv.conf (`script-opts-append=ghost-log=<path>`); off by default | where that line says; it starts empty each time and stops at 5 MB |
 | A crash report, if the app ever crashes | `%TEMP%\GhostEngine-crash.txt`; it is never sent anywhere |
+| A backup, if you make one (Settings > Backup): your lists, listening history, profile pictures, playlist covers and settings; not your downloads or cookies | only the zip you choose; a restore first keeps what you had in `Documents\Ghost Engine before restore <date>.zip` |
 
 The history can be turned off or cleared in Settings > Privacy; turning it
 off deletes it. Deleting these removes everything Ghost Engine knows.
@@ -35,7 +36,8 @@ Only these, and only for what is listed:
 
 - **YouTube** (`youtube.com`, `music.youtube.com`, `i.ytimg.com`): to play
   songs and videos, find a song's best match, show covers and an artist's
-  details. Playback goes through [yt-dlp](https://github.com/yt-dlp/yt-dlp),
+  details. While YouTube is out of reach (the PC just started, no network),
+  `youtube.com/generate_204`, an empty page, every few seconds until it answers. Playback goes through [yt-dlp](https://github.com/yt-dlp/yt-dlp),
   which asks YouTube the way a browser would.
 - **LRCLIB** (`lrclib.net`): the song's title and artist, to find its lyrics.
 - **GitHub** (`api.github.com`, `github.com`): to see whether Ghost Engine,

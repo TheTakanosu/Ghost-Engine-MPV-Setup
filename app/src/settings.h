@@ -84,6 +84,7 @@ public:
     std::function<QString()> downloadsSummary;
     std::function<void()> onRemoveDownloads;
     std::function<void()> onShowShortcuts;
+    std::function<void()> onQuit;   // the whole app, as the tray's Quit (a restore opens it again)
     // Subtitles on or off in videos, and the languages in the order wanted.
     std::function<void(bool on, const QStringList &languages)> onSubtitlesChanged;
     // Each downloaded list, shown with its cover and what it takes.
@@ -112,6 +113,7 @@ public:
     void load();
 
 private:
+    QWidget *buildBackup();
     QComboBox *m_video;
     ToggleSwitch *m_autoQuality;
     QComboBox *m_audio;

@@ -4,6 +4,7 @@
 
 #include <QApplication>
 #include <QLocalServer>
+#include <QThread>
 #include <QLocalSocket>
 #include <QDir>
 #include <QFileInfo>
@@ -104,6 +105,17 @@ int main(int argc, char *argv[])
     // "--startup": opened by Windows at sign-in (Settings > Playback).
     QStringList files = app.arguments().mid(1);
     const bool atStartup = files.removeAll(QStringLiteral("--startup")) > 0;
+    // "--relaunch": started by the one closing (after a restore). It waits
+    // until that one is gone, up to 15 s, rather than handing over to it.
+    if (files.removeAll(QStringLiteral("--relaunch")) > 0)
+        for (int i = 0; i < 75; ++i) {
+            QLocalSocket probe;
+            probe.connectToServer(QString::fromLatin1(kInstancePipe));
+            if (!probe.waitForConnected(100))
+                break;
+            probe.abort();
+            QThread::msleep(200);
+        }
     // Started at sign-in, or by Explorer, the app's folder is System32, and
     // yt-dlp and mpv run in it: yt-dlp writes a test piece of a video with
     // only HLS formats there and gets "Permission denied", so the video page

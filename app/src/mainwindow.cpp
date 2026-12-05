@@ -1304,6 +1304,7 @@ MainWindow::MainWindow()
     };
     m_settings->onRemoveDownloads = [this] { m_offline.removeAll(); };
     m_settings->onShowShortcuts = [this] { showShortcuts(); };
+    m_settings->onQuit = [this] { quitForReal(); };
     // To a player already open too: its next video asks yt-dlp for these
     // and shows the first it has.
     m_settings->onSubtitlesChanged = [this](bool on, const QStringList &languages) {

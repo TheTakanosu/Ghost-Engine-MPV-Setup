@@ -1,5 +1,7 @@
 #include "settings.h"
 #include "wheelguard.h"
+#include "backup.h"
+#include <QProcess>
 #include <QSignalBlocker>
 #include <QFileDialog>
 
@@ -1336,6 +1338,7 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
     box->addWidget(speedCard);
     box->addWidget(discordCard);
     box->addWidget(privacyCard);
+    box->addWidget(buildBackup());
     box->addLayout(footer);
     box->addStretch();
     auto *scroll = new QScrollArea;
@@ -1639,4 +1642,74 @@ void SettingsPage::showEqualizer()
     const QString preset = equalizer::presetFor(gains);
     m_eqPreset->setCurrentText(preset.isEmpty() ? QStringLiteral("Custom") : preset);
     m_loading = was;
+}
+
+QWidget *SettingsPage::buildBackup()
+{
+    // Your lists, history, pictures and settings in one zip, to keep or to
+    // bring to another PC (Batin, 2026-12-05). Nothing is sent anywhere.
+    QVBoxLayout *rows;
+    auto *backupCard = card("Backup", rows);
+    auto *make = new QPushButton("Back up...");
+    make->setCursor(Qt::PointingHandCursor);
+    connect(make, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getSaveFileName(this, "Back up Ghost Engine", backup::suggestedPath(),
+                                                          "Zip (*.zip)");
+        if (path.isEmpty())
+            return;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        QString error;
+        const bool ok = backup::create(path, &error);
+        QApplication::restoreOverrideCursor();
+        if (!ok) {
+            QMessageBox::warning(this, "Back up", error);
+            return;
+        }
+        QMessageBox box(QMessageBox::Information, "Back up",
+                        QStringLiteral("Backed up to %1.").arg(QDir::toNativeSeparators(path)), QMessageBox::Ok, this);
+        QPushButton *show = box.addButton("Show in folder", QMessageBox::ActionRole);
+        box.exec();
+        if (box.clickedButton() == show)
+            QProcess::startDetached(QStringLiteral("explorer.exe"),
+                                    {QStringLiteral("/select,"), QDir::toNativeSeparators(path)});
+    });
+    addRow(rows, "Back up your library",
+           "Your lists, listening history, profile pictures, playlist covers and settings, in one zip. "
+           "Songs kept for offline and your YouTube sign-in stay out.",
+           make);
+    auto *bring = new QPushButton("Restore...");
+    bring->setCursor(Qt::PointingHandCursor);
+    connect(bring, &QPushButton::clicked, this, [this] {
+        const QString path = QFileDialog::getOpenFileName(
+            this, "Restore a backup", QFileInfo(backup::suggestedPath()).absolutePath(), "Ghost Engine backup (*.zip)");
+        if (path.isEmpty())
+            return;
+        if (QMessageBox::question(this, "Restore",
+                                  "Put the backup's lists, history, pictures and settings in place? Lists with the same "
+                                  "name are replaced; the others stay. What you have now is backed up first, and "
+                                  "Ghost Engine opens again after.",
+                                  QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes)
+            return;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        QString error, saved;
+        const bool ok = backup::restore(path, &error, &saved);
+        QApplication::restoreOverrideCursor();
+        if (!ok) {
+            QMessageBox::warning(this, "Restore", error);
+            return;
+        }
+        QMessageBox::information(this, "Restore",
+                                 QStringLiteral("Restored. What you had before is in %1.\n\nGhost Engine opens again now.")
+                                     .arg(QDir::toNativeSeparators(saved)));
+        // Opened again once this one is gone: a plain second start would only
+        // bring this one to the front and leave ("--relaunch" waits).
+        QProcess::startDetached(QCoreApplication::applicationFilePath(), {QStringLiteral("--relaunch")},
+                                QFileInfo(QCoreApplication::applicationFilePath()).absolutePath());
+        if (onQuit)
+            onQuit();
+        else
+            qApp->quit();
+    });
+    addRow(rows, "Restore a backup", "From a zip made here, on this PC or another.", bring);
+    return backupCard;
 }
