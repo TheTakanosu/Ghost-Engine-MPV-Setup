@@ -690,6 +690,8 @@ private:
     QSet<int> m_failedSongs;        // entries that failed since a song last opened
     bool m_failNoticeShown = false;
     QWidget *m_welcome = nullptr;   // Home's card while the library is empty
+    QWidget *m_statsRow = nullptr;
+    QLabel *m_recentAddedTitle = nullptr;
     QLabel *m_emptyHint = nullptr;
     QLabel *m_statLists = nullptr;
     QLabel *m_statSongs = nullptr;

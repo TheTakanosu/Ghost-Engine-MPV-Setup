@@ -3015,7 +3015,9 @@ QWidget *MainWindow::buildHome()
     m_greeting = new QLabel;
     m_greeting->setObjectName("pageTitle");
 
-    auto *stats = new QHBoxLayout;
+    m_statsRow = new QWidget;
+    auto *stats = new QHBoxLayout(m_statsRow);
+    stats->setContentsMargins(0, 0, 0, 0);
     stats->setSpacing(12);
     stats->addWidget(statCard(m_statLists, "playlists"));
     stats->addWidget(statCard(m_statSongs, "songs and videos"));
@@ -3079,9 +3081,10 @@ QWidget *MainWindow::buildHome()
     box->addWidget(m_greeting);
     box->addSpacing(4);
     box->addWidget(m_welcome);
-    box->addLayout(stats);
+    box->addWidget(m_statsRow);
     box->addSpacing(10);
-    box->addWidget(sectionTitle("Recently added"));
+    m_recentAddedTitle = sectionTitle("Recently added");
+    box->addWidget(m_recentAddedTitle);
     box->addWidget(m_recentAdded);
     box->addWidget(m_recentPlayedTitle);
     box->addWidget(m_recentPlayed);
@@ -7416,6 +7419,11 @@ void MainWindow::refill()
     m_statHours->setText(QString::number((items * kMinutesPerSong + 30) / 60));
     m_statNew->setText(QString::number(fresh));
     m_welcome->setVisible(all.isEmpty());
+    // An empty library: the welcome alone, not four zeros and an empty
+    // shelf under it.
+    m_statsRow->setVisible(!all.isEmpty());
+    m_recentAddedTitle->setVisible(!all.isEmpty());
+    m_recentAdded->setVisible(!all.isEmpty());
 
     QVector<int> newest;
     for (int i = 0; i < all.size() && newest.size() < kShelfCount; ++i)
