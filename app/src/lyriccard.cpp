@@ -261,6 +261,9 @@ LyricCardDialog::LyricCardDialog(const QString &lines, const QString &title, con
     m_lines = new QPlainTextEdit(lines);
     m_lines->setPlaceholderText(QStringLiteral("The lines to share"));
     m_lines->setMinimumHeight(110);
+    // A box one can see is there to type in.
+    m_lines->setStyleSheet(QStringLiteral("QPlainTextEdit { background: rgba(255,255,255,0.06); border: 1px solid "
+                                          "rgba(255,255,255,0.12); border-radius: 8px; padding: 6px; }"));
 
     m_ground = new QComboBox;
     m_ground->addItems({QStringLiteral("The cover's colour"), QStringLiteral("The cover, blurred"),
