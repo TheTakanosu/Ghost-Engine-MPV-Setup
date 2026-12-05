@@ -216,15 +216,14 @@ public:
 protected:
     void paintEvent(QPaintEvent *) override
     {
-        // Its own corners, clipped the way the page card's are: outside the
-        // bottom ones is the window's ground, outside the top ones the page;
-        // the sheet's rounded fill goes over both, so no rim of the page's or
-        // the card's colour shows at a corner (Batin, 2026-11-12).
+        // Only the rounded sheet: outside its corners the page card (and
+        // past the card's own rounded corners the window, with Light's
+        // shadow) shows through. Painting the ground there by guess left a
+        // square of another colour at the bottom corners in the dark themes
+        // and a plain rectangle over the shadow in Light (Batin, 2026-12-05).
         QPainter p(this);
         constexpr qreal r = 12;
         const QRectF box(rect());
-        p.fillRect(rect(), theme::ground());
-        p.fillRect(QRectF(0, 0, width(), height() - r), theme::panel());
         p.setRenderHint(QPainter::Antialiasing);
         QPainterPath sheet;
         sheet.addRoundedRect(box, r, r);
@@ -1253,6 +1252,11 @@ MainWindow::MainWindow()
     m_applyPresence = applyPresence;
     m_settings->onPrivateChanged = [this](bool on) { setPrivateSession(on); };
     m_settings->onPresenceChanged = [applyPresence](bool, bool) { applyPresence(); };
+    m_settings->onRecommendedChanged = [this] {
+        updateRecCard();
+        if (QSettings().value("recommended/shown", true).toBool() && m_recBox && m_recBox->isHidden())
+            loadRecommended(true, false);
+    };
     connect(&m_mpv, &MpvClient::connectionChanged, this, [applyPresence](bool on) { if (on) applyPresence(); });
     m_settings->downloadsSummary = [this] {
         const int n = m_offline.songCount();
@@ -1385,7 +1389,13 @@ MainWindow::MainWindow()
             for (const PlaylistEntry &e : p.readEntries())
                 m_numberedEntries << e.target;
         }
-        return int(m_numberedEntries.indexOf(path)) + 1;
+        // Twice in the file: the one nearest mpv's place (see markPlaying).
+        const int expected = playingFileIndex();
+        int best = -1;
+        for (int i = 0; i < m_numberedEntries.size(); ++i)
+            if (m_numberedEntries[i] == path && (best < 0 || (expected >= 0 && qAbs(i - expected) < qAbs(best - expected))))
+                best = i;
+        return best + 1;
     };
     connect(m_nowPlaying, &NowPlayingBar::openPlaying, this, &MainWindow::openPlayingList);
     connect(m_nowPlaying, &NowPlayingBar::toggleLyrics, this, &MainWindow::toggleLyrics);
@@ -4870,6 +4880,25 @@ QString MainWindow::memoryUsage() const
     return text + QStringLiteral(".");
 }
 
+int MainWindow::playingFileIndex() const
+{
+    // Where the playing entry is in the list's file, from mpv's place: what
+    // was queued or Autoplay added before it does not count. -1 unknown.
+    if (!m_mpv.connected())
+        return -1;
+    const QVariantList entries = m_mpv.property("playlist").toList();
+    const int pos = m_mpv.property("playlist-pos").toInt();
+    if (pos < 0 || pos >= entries.size())
+        return -1;
+    int index = pos;
+    for (int i = 0; i < pos; ++i) {
+        const QVariantMap e = entries[i].toMap();
+        if (m_queueIds.contains(e.value("id").toLongLong()) || m_autoplayTitles.contains(e.value("filename").toString()))
+            --index;
+    }
+    return index;
+}
+
 void MainWindow::markPlaying()
 {
     // The song mpv is on, when the list open here is the one it plays.
@@ -4880,14 +4909,23 @@ void MainWindow::markPlaying()
     // Matched by the entry itself, not its position: shuffled, mpv's order
     // is no longer the file's.
     const QString current = same ? m_mpv.property("path").toString() : QString();
+    // A song twice in the list (a Spotify list had one song under two
+    // links, 2026-12-05): the one nearest mpv's place, not the first, which
+    // lit row 806 while 961 played.
     int playing = -1;
-    for (int row = 0; row < m_songs->count(); ++row) {
-        const bool on = !current.isEmpty() && playing < 0 &&
-                        m_songs->item(row)->data(Qt::UserRole).toString() == current;
-        if (on)
+    int nearest = INT_MAX;
+    const int expected = playingFileIndex();
+    for (int row = 0; row < m_songs->count() && !current.isEmpty(); ++row) {
+        if (m_songs->item(row)->data(Qt::UserRole).toString() != current)
+            continue;
+        const int distance = expected < 0 ? 0 : qAbs(m_songs->item(row)->data(tiles::kNumberRole).toInt() - 1 - expected);
+        if (distance < nearest) {
+            nearest = distance;
             playing = row;
-        m_songs->item(row)->setData(tiles::kPlayingRole, on);
+        }
     }
+    for (int row = 0; row < m_songs->count(); ++row)
+        m_songs->item(row)->setData(tiles::kPlayingRole, row == playing);
     m_playingRow = playing;
     if (m_nowPlaying)
         m_nowPlaying->refreshPosition();   // its number may be this row now
@@ -5126,6 +5164,10 @@ void MainWindow::saveResume()
     const QString path = m_mpv.property("path").toString();
     if (list.isEmpty() || path.isEmpty() || !QFileInfo::exists(list))
         return;
+    // Songs only: the bar is the music side's, and after a video it opened
+    // on that video (Batin, 2026-12-05: the last song is what to go on with).
+    if (!m_mpv.property("user-data/ghost/audio").toBool())
+        return;
     auto [artist, track] = playingSong();
     if (track.isEmpty())
         track = m_mpv.property("media-title").toString();
@@ -5230,7 +5272,7 @@ void MainWindow::refreshProfile()
     }
 
     QList<ProfilePage::Artist> artists;
-    for (const auto &a : m_stats.topArtists(6)) {
+    for (const auto &a : m_stats.topArtistsThisMonth(6)) {
         const ArtistInfo *info = m_artists.known(ArtistLookup::keyFor(a.name));
         if (!info)
             m_artists.fetch(a.name, QString());   // the photo, once found
@@ -6243,10 +6285,10 @@ void MainWindow::applyLayoutColors()
             add(m_ytSidebar, FloatingCard::kShadow - 2);
             add(m_libraryPanel);
             add(m_mainPanel);
-            add(m_panel);
+            add(m_rightPane);   // the now playing view or the queue: their pane
             return out;
         };
-        for (QWidget *w : {static_cast<QWidget *>(m_mainPanel), m_ytSidebar, m_libraryPanel, static_cast<QWidget *>(m_panel)})
+        for (QWidget *w : {static_cast<QWidget *>(m_mainPanel), m_ytSidebar, m_libraryPanel, m_rightPane})
             if (w)
                 static_cast<ShadowLayer *>(layer)->follow(w);
         m_shadows = layer;
@@ -8517,6 +8559,10 @@ void MainWindow::refreshQueue()
         QSet<QString> seen;   // each once, where it last played (a video watched five times was five rows)
         for (int i = 0; i < history.size() && rows.size() < 50; ++i) {
             const ListeningStats::Entry &e = history[i];
+            // Songs only: the queue is the music side's, and a video in it
+            // looked out of place among them (Batin, 2026-12-05).
+            if (e.video)
+                continue;
             const QString key = e.id.isEmpty() ? e.artist + QLatin1Char('|') + e.title : e.id;
             if (seen.contains(key))
                 continue;
@@ -9476,7 +9522,11 @@ void MainWindow::closeTab(int index)
 {
     if (index < 0 || index >= m_tabStrip->tabs.size())
         return;
-    const bool playing = index == m_tabStrip->current;
+    // The tab of what plays, also when the strip had lost track of it (the
+    // video went on and a new tab came for the next one).
+    const bool playing = index == m_tabStrip->current ||
+                         (m_mpv.connected() && !m_tabStrip->tabs[index].target.isEmpty() &&
+                          m_tabStrip->tabs[index].target == m_mpv.property("path").toString());
     if (index == m_tabStrip->viewing)
         endPreview();
     else if (m_tabStrip->viewing > index)
@@ -9487,12 +9537,16 @@ void MainWindow::closeTab(int index)
     else if (playing)
         m_tabStrip->current = -1;
     // What plays closed while others wait: the next one opens, as a
-    // browser's does. The last one left plays on, without a strip.
+    // browser's does. The last one closed closes the video too, as the
+    // island's X does (Batin's friend, 2026-12-05: it played on, the island
+    // up, and took another X to stop).
     if (playing && !m_tabStrip->tabs.isEmpty()) {
         pickTab(qMin(index, int(m_tabStrip->tabs.size()) - 1));
         return;
     }
     tabsChanged();
+    if (playing && m_island && m_island->onStop)
+        m_island->onStop();
 }
 
 void MainWindow::syncTabs()
@@ -10465,7 +10519,8 @@ void MainWindow::updateRecCard()
 {
     // Only under a list's page, and only once there is something for it.
     if (m_recCard)
-        m_recCard->setVisible(m_recBox && !m_recBox->isHidden() && m_pages && m_pages->currentWidget() == m_listPage);
+        m_recCard->setVisible(m_recBox && !m_recBox->isHidden() && m_pages && m_pages->currentWidget() == m_listPage &&
+                              QSettings().value("recommended/shown", true).toBool());
 }
 
 void MainWindow::setRecommendedOpen(bool open)
@@ -10519,6 +10574,8 @@ void MainWindow::loadRecommended(bool fresh, bool advance)
 {
     if (m_open < 0 || m_library.playlists()[m_open].path != m_recFor)
         return;
+    if (!QSettings().value("recommended/shown", true).toBool())
+        return;   // turned off in Settings: nothing asked for
     if (fresh) {
         m_recPool.clear();
         m_recShown.clear();

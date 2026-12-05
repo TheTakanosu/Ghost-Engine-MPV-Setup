@@ -580,6 +580,22 @@ QList<ListeningStats::Count> ListeningStats::topArtists(int count) const
     return all.mid(0, count);
 }
 
+QList<ListeningStats::Count> ListeningStats::topArtistsThisMonth(int count) const
+{
+    const QDateTime since = QDateTime::currentDateTime().addDays(-30);
+    QHash<QString, Count> by;
+    for (const Entry &e : history()) {
+        if (e.video || e.artist.isEmpty() || e.at < since)
+            continue;
+        Count &c = by[e.artist.toLower()];
+        c.name = e.artist;
+        ++c.plays;
+    }
+    QList<Count> all = by.values();
+    std::stable_sort(all.begin(), all.end(), [](const Count &a, const Count &b) { return a.plays > b.plays; });
+    return all.mid(0, count);
+}
+
 QList<ListeningStats::Count> ListeningStats::topLists(int count) const
 {
     QList<Count> all;
@@ -720,7 +736,7 @@ ProfilePage::ProfilePage(QWidget *parent) : QWidget(parent)
         label->setObjectName("sectionTitle");
         return label;
     };
-    m_artistsTitle = section("Top artists");
+    m_artistsTitle = section("Top artists this month");
     m_artists = new QHBoxLayout;
     m_artists->setSpacing(18);
     m_songsTitle = section("Top songs");
@@ -833,7 +849,8 @@ void ProfilePage::setTopArtists(const QList<Artist> &artists)
         name->setObjectName("tileName");
         name->setFixedWidth(120);
         name->setText(name->fontMetrics().elidedText(a.name, Qt::ElideRight, 120));
-        auto *plays = new QLabel(a.plays == 1 ? QStringLiteral("1 play") : QStringLiteral("%1 plays").arg(a.plays));
+        // No count: how much is the Wrapped's to tell (Batin, 2026-12-05).
+        auto *plays = new QLabel(QStringLiteral("Artist"));
         plays->setObjectName("statLabel");
         auto *box = new QVBoxLayout(tile);
         box->setContentsMargins(0, 0, 0, 0);

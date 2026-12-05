@@ -662,6 +662,16 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
     m_autoQuality = new ToggleSwitch;
     addRow(playback, "Lower quality on a slow connection",
            "When a video keeps stopping to load, step down to 720p, then 480p, until mpv is closed.", m_autoQuality);
+    // For those who don't want it at all (Batin, 2026-12-05).
+    auto *recommended = new ToggleSwitch;
+    recommended->setChecked(QSettings().value("recommended/shown", true).toBool());
+    connect(recommended, &QAbstractButton::toggled, this, [this](bool on) {
+        QSettings().setValue("recommended/shown", on);
+        if (onRecommendedChanged)
+            onRecommendedChanged();
+    });
+    addRow(playback, "Recommended under playlists",
+           "Songs like the ones at the end of a playlist, in a sheet under it. Off: no sheet, and nothing is asked for.", recommended);
     m_audio = new QComboBox;
     m_audio->addItem("Best", QString());
     m_audio->addItem("Standard", QStringLiteral("standard"));

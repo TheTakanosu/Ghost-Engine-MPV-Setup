@@ -585,7 +585,13 @@ const QList<QPair<QString, QStringList>> &allNotes()
         }},
         {QStringLiteral("1.7.4"), {
             "The queue, as in Spotify: the list button beside the now playing view's shows what plays now, what you queued (Add to queue, Play next; Clear queue) and the rest of the list. Click a song to play it; what you queued still comes right after. Right-click to take one out of the queue.",
-            "Recently played, beside the queue: your last songs and videos, each once. Click one to play it now, or right-click to queue it.",
+            "Recently played, beside the queue: your last songs, each once. Click one to play it now, or right-click to queue it.",
+            "Settings > Playback > Recommended under playlists: turn the sheet off if you don't want it.",
+            "Your profile shows your top artists this month, without the counts: those are for your Wrapped.",
+            "Closing the tab of the video that plays closes the video, as the island's X does.",
+            "The bar picks up from the last song you played, not the last video.",
+            "Import from Spotify keeps a song once when Spotify lists it under two links, and the song playing is marked in its own place when a list has it twice.",
+            "The Recommended sheet's corners are round in every theme, and the queue has its shadow in Light.",
         }},
     };
     return notes;

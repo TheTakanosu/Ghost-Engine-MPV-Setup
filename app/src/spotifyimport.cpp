@@ -397,12 +397,29 @@ SpotifyImportDialog::SpotifyImportDialog(QWidget *parent) : QDialog(parent)
             m_status->setText(error);
             return;
         }
+        // One song under two links (Spotify keeps a song's releases apart:
+        // a single and its album, 2026-12-05) came in twice: once each.
+        QVector<spotify::Track> kept;
+        QSet<QString> seen;
+        for (const spotify::Track &t : tracks) {
+            const QString key = t.artist.toLower() + QLatin1Char('|') + t.title.toLower();
+            if (seen.contains(key))
+                continue;
+            seen.insert(key);
+            kept << t;
+        }
+        const int twice = int(tracks.size() - kept.size());
         if (name.isEmpty()) {
             bool ok = false;
+            QStringList notes;
+            if (unread)
+                notes << QStringLiteral("%1 couldn't be read").arg(unread);
+            if (twice)
+                notes << QStringLiteral("%1 were the same song twice, kept once").arg(twice);
             name = QInputDialog::getText(this, "Import from Spotify",
                                          QStringLiteral("%1 songs read%2. Name the playlist:")
-                                             .arg(tracks.size())
-                                             .arg(unread ? QStringLiteral(" (%1 couldn't be read)").arg(unread) : QString()),
+                                             .arg(kept.size())
+                                             .arg(notes.isEmpty() ? QString() : QStringLiteral(" (") + notes.join(QStringLiteral("; ")) + QLatin1Char(')')),
                                          QLineEdit::Normal, "Spotify import", &ok).trimmed();
             if (!ok || name.isEmpty()) {
                 m_status->setText("Not saved.");
@@ -410,7 +427,7 @@ SpotifyImportDialog::SpotifyImportDialog(QWidget *parent) : QDialog(parent)
             }
         }
         if (onImported)
-            onImported(name, tracks);
+            onImported(name, kept);
         accept();
     });
 }

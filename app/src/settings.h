@@ -77,6 +77,7 @@ public:
     void setPrivate(bool on);
     // Rich Presence on Discord, for songs and for videos apart.
     std::function<void(bool songs, bool videos)> onPresenceChanged;
+    std::function<void()> onRecommendedChanged;
     std::function<void(const QString &format)> onVideoFormatChanged;
     std::function<void(bool shown)> onPlayerWindowChanged;
     // Downloads: a line on what is kept, and clearing all of it.

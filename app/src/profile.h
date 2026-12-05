@@ -114,6 +114,8 @@ public:
     QList<Song> topSongs(int count) const;
     QList<Song> topVideos(int count) const;
     QList<Count> topArtists(int count) const;
+    // The last 30 days' songs, from the history (Spotify's "this month").
+    QList<Count> topArtistsThisMonth(int count) const;
     QList<Count> topLists(int count) const;   // names are the lists' paths
     QDateTime since() const;
     bool empty() const;

@@ -557,6 +557,7 @@ private:
     void updatePanelVisibility();
     // The queue at the right, in the now playing view's place.
     void refreshQueue();
+    int playingFileIndex() const;
     void setQueueOpen(bool open);
     class QueuePanel *m_queuePanel = nullptr;
     QWidget *m_rightPane = nullptr;
