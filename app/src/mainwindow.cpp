@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "wrapped.h"
 
 #include "equalizer.h"
 #include "island.h"
@@ -454,6 +455,68 @@ MainWindow::MainWindow()
     m_topLists = makeShelf();
     m_profilePage->setListsShelf(m_topLists);
     m_profilePage->onOpenPlaying = [this] { if (m_mpv.connected()) openPlayingList(); };
+    // The banner behind the profile card (Batin, 2026-12-05), picked here:
+    // Discord does not give apps the user's own.
+    m_profilePage->setBanner(QPixmap(dataFile(QStringLiteral("profile-banner.jpg"))));
+    m_profilePage->onBannerMenu = [this](const QPoint &global) {
+        QMenu menu(this);
+        menu.addAction("Change banner...", this, [this] {
+            const QString file = QFileDialog::getOpenFileName(this, "Choose a banner",
+                QStandardPaths::writableLocation(QStandardPaths::PicturesLocation),
+                "Pictures (*.png *.jpg *.jpeg *.webp *.bmp *.gif)");
+            if (file.isEmpty())
+                return;
+            QImage image(file);
+            if (image.isNull()) {
+                toast("That picture couldn't be read.");
+                return;
+            }
+            if (image.width() > 1920)
+                image = image.scaledToWidth(1920, Qt::SmoothTransformation);
+            if (!image.save(dataFile(QStringLiteral("profile-banner.jpg")), "JPG", 90)) {
+                toast("The banner couldn't be saved.");
+                return;
+            }
+            m_profilePage->setBanner(QPixmap::fromImage(image));
+        });
+        if (QFileInfo::exists(dataFile(QStringLiteral("profile-banner.jpg"))))
+            menu.addAction("Remove banner", this, [this] {
+                QFile::remove(dataFile(QStringLiteral("profile-banner.jpg")));
+                m_profilePage->setBanner(QPixmap());
+            });
+        menu.exec(global);
+    };
+    m_profilePage->onPlayFeatured = [this] {
+        QSettings settings;
+        ytmusic::Item it;
+        it.kind = ytmusic::Kind::Song;
+        it.id = youtube::videoId(settings.value("profile/songTarget").toString());
+        it.title = settings.value("profile/songTitle").toString();
+        it.artist = settings.value("profile/songArtist").toString();
+        if (!it.id.isEmpty())
+            m_searchPage->playRadio(it);
+    };
+    m_profilePage->onFeaturedMenu = [this](const QPoint &global) {
+        QMenu menu(this);
+        if (!QSettings().value("profile/songLines").toString().isEmpty())
+            menu.addAction("Remove the lines", this, [this] {
+                QSettings settings;
+                setProfileSong(settings.value("profile/songTarget").toString(), settings.value("profile/songTitle").toString(),
+                               settings.value("profile/songArtist").toString(), QString());
+            });
+        menu.addAction("Remove from my profile", this, [this] { setProfileSong(QString(), QString(), QString(), QString()); });
+        menu.exec(global);
+    };
+    m_profilePage->onWrapped = [this] {
+        if (m_wrapped.open(m_stats))
+            QDesktopServices::openUrl(m_wrapped.pageFor(m_stats));
+    };
+    connect(&m_wrapped, &Wrapped::changed, this, [this] {
+        m_profilePage->setWrapped(m_wrapped.open(m_stats) ? m_wrapped.year() : 0);
+    });
+    QTimer::singleShot(20000, this, [this] { m_wrapped.check(); });
+    m_profilePage->setWrapped(m_wrapped.open(m_stats) ? m_wrapped.year() : 0);
+    showProfileSong();
     auto *profileScroll = new QScrollArea;
     profileScroll->setWidget(m_profilePage);
     profileScroll->setWidgetResizable(true);
@@ -862,6 +925,15 @@ MainWindow::MainWindow()
     auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), this);
     connect(escape, &QShortcut::activated, this, [this] { if (m_videoFull) setVideoFullScreen(false); });
     m_lyricsView->onSeek = [this](double seconds) { m_mpv.command({"seek", seconds, "absolute"}); };
+    m_lyricsView->onPutOnProfile = [this](const QString &lines) {
+        const auto [artist, track] = playingSong();
+        const QString target = playingTarget();
+        if (track.isEmpty() || target.isEmpty()) {
+            toast("Play the song to put its lines on your profile.");
+            return;
+        }
+        setProfileSong(target, track, artist, lines);
+    };
     connect(&m_lyricsSource, &LyricsSource::ready, this, [this](const QString &key, const Lyrics &lyrics) {
         if (key == m_lyricsKey) {
             m_lyricsView->setLyrics(lyrics, m_mpv.property("media-title").toString());
@@ -3052,6 +3124,14 @@ QWidget *MainWindow::buildPlaylistPage()
             to->addAction(p.folder.isEmpty() ? p.name : p.folder + QStringLiteral("  ›  ") + p.name,
                           this, [this, path] { addSelectedSongsTo(path); });
         }
+        if (count == 1 && m_library.playlists().value(m_open).audio) {
+            QListWidgetItem *one = m_songs->selectedItems().value(0);
+            if (one)
+                menu.addAction("Show on my profile", this, [this, target = one->data(Qt::UserRole).toString(),
+                                                            title = one->text(), artist = one->data(tiles::kArtistRole).toString()] {
+                    setProfileSong(target, title, artist, QString());
+                });
+        }
         menu.addSeparator();
         menu.addAction(count > 1 ? QStringLiteral("Remove %1 songs from this playlist").arg(count)
                                  : QStringLiteral("Remove from this playlist"),
@@ -4084,6 +4164,36 @@ void MainWindow::toggleLiked()
                                                  : (artist.isEmpty() ? track : artist + QStringLiteral(" - ") + track));
 }
 
+void MainWindow::setProfileSong(const QString &target, const QString &title, const QString &artist, const QString &lines)
+{
+    QSettings settings;
+    QString id = youtube::videoId(target);
+    if (id.isEmpty())
+        id = idForTarget(target);
+    if (title.isEmpty() || id.isEmpty()) {
+        for (const char *key : {"profile/songTarget", "profile/songTitle", "profile/songArtist", "profile/songLines"})
+            settings.remove(QLatin1String(key));
+        if (!title.isEmpty())
+            toast("Play the song once, then put it on your profile.");
+    } else {
+        settings.setValue("profile/songTarget", QStringLiteral("https://www.youtube.com/watch?v=") + id);
+        settings.setValue("profile/songTitle", title);
+        settings.setValue("profile/songArtist", artist);
+        settings.setValue("profile/songLines", lines);
+        toast(lines.isEmpty() ? QStringLiteral("On your profile") : QStringLiteral("On your profile, with those lines"));
+    }
+    showProfileSong();
+}
+
+void MainWindow::showProfileSong()
+{
+    const QSettings settings;
+    const QString id = youtube::videoId(settings.value("profile/songTarget").toString());
+    m_profilePage->setFeatured(id.isEmpty() ? QPixmap() : m_covers.get(id, ThumbnailCache::Size::Card),
+                               id.isEmpty() ? QString() : settings.value("profile/songTitle").toString(),
+                               settings.value("profile/songArtist").toString(), settings.value("profile/songLines").toString());
+}
+
 QSet<QString> MainWindow::likedIds()
 {
     QSet<QString> liked;
@@ -4954,6 +5064,9 @@ void MainWindow::trackListening()
     const double step = now - m_listenLast;
     m_listenLast = now;
     if (path != m_listenPath || (step < -5 && now < 2)) {   // another song, or this one again
+        // The one that ended: its time heard, for the year's total.
+        if (m_listenCounted && !m_private)
+            m_stats.listenedFor(int(m_listenSeconds), m_listenVideo);
         m_listenPath = path;
         m_listenSeconds = 0;
         m_listenCounted = false;
@@ -4971,6 +5084,7 @@ void MainWindow::trackListening()
         id = idForTarget(path);
     // On the video page it is a video; a song in the mini video is a song.
     const bool video = !m_mpv.property("user-data/ghost/audio").toBool() || (songVideo() && !panelVideo());
+    m_listenVideo = video;
     if (!m_private)
         m_stats.played(track.isEmpty() ? m_mpv.property("media-title").toString() : track, artist, id, playingListPath(), video);
     if (m_pages->currentWidget() == m_profileScroll)
@@ -8627,6 +8741,10 @@ void MainWindow::foundMenu(const QVector<ytmusic::Item> &items, const QPoint &gl
         menu.addAction("Play with its radio", this, [this, items] { m_searchPage->playRadio(items.first()); });
     if (items.size() == 1 && !videos && !items.first().artist.isEmpty())
         menu.addAction("Go to artist", this, [this, artist = items.first().artist] { goToArtist(artist); });
+    if (items.size() == 1 && !videos && !items.first().id.isEmpty())
+        menu.addAction("Show on my profile", this, [this, it = items.first()] {
+            setProfileSong(it.target(), it.title, it.artist, QString());
+        });
     {
         // Videos too (Batin, 2026-11-20): after what plays, as a song.
         QVector<PlaylistEntry> picked;

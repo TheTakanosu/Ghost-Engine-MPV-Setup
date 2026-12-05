@@ -1,4 +1,6 @@
 #include "profile.h"
+#include <QLinearGradient>
+#include <QMouseEvent>
 #include "theme.h"
 
 #include <QDateTime>
@@ -23,17 +25,18 @@
 #include <QtEndian>
 #include <algorithm>
 
-namespace {
-
-// Ghost Engine's own Discord application, the one ghost_rpc.py presents as.
-const char *kClientId = "1540451413065469992";
-
 QString dataFile(const QString &name)
 {
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     QDir().mkpath(dir);
     return dir + '/' + name;
 }
+
+namespace {
+
+// Ghost Engine's own Discord application, the one ghost_rpc.py presents as.
+const char *kClientId = "1540451413065469992";
+
 
 QPixmap rounded(const QPixmap &source, int side, qreal radius, qreal dpr)
 {
@@ -334,7 +337,73 @@ void ListeningStats::played(const QString &title, const QString &artist, const Q
         lists[list] = lists.value(list).toInt() + 1;
         m_data["lists"] = lists;
     }
+    countInYear(title, artist, id, video);
     save();
+}
+
+// The year's own counts, the ground of a yearly summary (Wrapped, Batin,
+// 2026-12-05: shown some year to come, so counted from now on). On this PC
+// only, like everything here; the history setting does not stop them, a
+// private session does (nothing is recorded then).
+void ListeningStats::countInYear(const QString &title, const QString &artist, const QString &id, bool video)
+{
+    const QDateTime now = QDateTime::currentDateTime();
+    const QString year = QString::number(now.date().year());
+    QJsonObject years = m_data.value("years").toObject();
+    QJsonObject y = years.value(year).toObject();
+    const QString kind = video ? QStringLiteral("videos") : QStringLiteral("songs");
+    const QString key = (artist + QStringLiteral(" - ") + title).toLower();
+    QJsonObject items = y.value(kind).toObject();
+    QJsonObject item = items.value(key).toObject();
+    item["title"] = title;
+    item["artist"] = artist;
+    if (!id.isEmpty())
+        item["id"] = id;
+    item["plays"] = item.value("plays").toInt() + 1;
+    if (!item.contains("first"))
+        item["first"] = now.toString(Qt::ISODate);
+    items[key] = item;
+    y[kind] = items;
+    if (!artist.isEmpty() && !video) {
+        QJsonObject artists = y.value("artists").toObject();
+        QJsonObject one = artists.value(artist.toLower()).toObject();
+        one["name"] = artist;
+        one["plays"] = one.value("plays").toInt() + 1;
+        artists[artist.toLower()] = one;
+        y["artists"] = artists;
+    }
+    const auto bump = [&y](const char *field, const QString &at) {
+        QJsonObject o = y.value(QLatin1String(field)).toObject();
+        o[at] = o.value(at).toInt() + 1;
+        y[QLatin1String(field)] = o;
+    };
+    bump("days", now.toString(QStringLiteral("MM-dd")));
+    bump("hours", QString::number(now.time().hour()));
+    y[video ? QStringLiteral("videoPlays") : QStringLiteral("songPlays")] =
+        y.value(video ? QStringLiteral("videoPlays") : QStringLiteral("songPlays")).toInt() + 1;
+    if (!y.contains("from"))
+        y["from"] = now.toString(Qt::ISODate);
+    years[year] = y;
+    m_data["years"] = years;
+}
+
+void ListeningStats::listenedFor(int seconds, bool video)
+{
+    if (seconds <= 0)
+        return;
+    const QString year = QString::number(QDate::currentDate().year());
+    QJsonObject years = m_data.value("years").toObject();
+    QJsonObject y = years.value(year).toObject();
+    const QString field = video ? QStringLiteral("videoSeconds") : QStringLiteral("songSeconds");
+    y[field] = y.value(field).toInteger() + seconds;
+    years[year] = y;
+    m_data["years"] = years;
+    save();
+}
+
+QJsonObject ListeningStats::year(int year) const
+{
+    return m_data.value("years").toObject().value(QString::number(year)).toObject();
 }
 
 bool ListeningStats::keepsHistory()
@@ -375,6 +444,21 @@ int ListeningStats::forget(const QString &id, const QString &title, const QStrin
     if (!removed)
         return 0;
     m_data["history"] = kept;
+    // The years' counts lose them too: a play forgotten is not summed up.
+    QJsonObject years = m_data.value("years").toObject();
+    for (const QString &year : years.keys()) {
+        QJsonObject y = years.value(year).toObject();
+        for (const char *kind : {"songs", "videos"}) {
+            QJsonObject all = y.value(QLatin1String(kind)).toObject();
+            for (const QString &k : all.keys())
+                if (same(all.value(k).toObject()) ||
+                    (id.isEmpty() && k == (artist + QStringLiteral(" - ") + title).toLower()))
+                    all.remove(k);
+            y[QLatin1String(kind)] = all;
+        }
+        years[year] = y;
+    }
+    m_data["years"] = years;
     // The counts lose as many plays (a count kept longer than the history
     // keeps at most what the history held of it).
     const QString key = (artist + QStringLiteral(" - ") + title).toLower();
@@ -538,10 +622,70 @@ ProfilePage::ProfilePage(QWidget *parent) : QWidget(parent)
     who->addWidget(m_name);
     who->addWidget(m_info);
     who->addStretch();
-    auto *head = new QHBoxLayout;
+    // The card sits on the user's banner, when one is set (Discord's own is
+    // not given to apps, so it is picked here: right-click > Change banner).
+    m_head = new BannerHead;
+    m_head->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_head, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
+        if (onBannerMenu)
+            onBannerMenu(m_head->mapToGlobal(at));
+    });
+    auto *head = new QHBoxLayout(m_head);
+    head->setContentsMargins(0, 0, 0, 0);
     head->setSpacing(24);
     head->addWidget(m_avatar);
     head->addLayout(who, 1);
+    // The yearly summary, while it is open (wrapped.h).
+    m_wrapped = new QPushButton;
+    m_wrapped->setObjectName("primary");
+    m_wrapped->setCursor(Qt::PointingHandCursor);
+    m_wrapped->hide();
+    connect(m_wrapped, &QPushButton::clicked, this, [this] {
+        if (onWrapped)
+            onWrapped();
+    });
+    head->addWidget(m_wrapped, 0, Qt::AlignBottom);
+
+    // A song of the user's choosing, and a few of its lines, under the card
+    // (Batin, 2026-12-05): set from a song's menu and from the lyrics.
+    m_featured = new QWidget;
+    m_featured->setObjectName("statCard");
+    m_featured->setAttribute(Qt::WA_StyledBackground);
+    m_featured->setCursor(Qt::PointingHandCursor);
+    m_featured->installEventFilter(this);
+    m_featured->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_featured, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
+        if (onFeaturedMenu)
+            onFeaturedMenu(m_featured->mapToGlobal(at));
+    });
+    m_featuredCover = new QLabel;
+    m_featuredCover->setFixedSize(76, 76);
+    auto *featuredKicker = new QLabel(QStringLiteral("ON MY PROFILE"));
+    featuredKicker->setObjectName("kicker");
+    m_featuredTitle = new QLabel;
+    m_featuredTitle->setObjectName("videoTitle");
+    m_featuredArtist = new QLabel;
+    m_featuredArtist->setObjectName("videoChannel");
+    m_featuredLines = new QLabel;
+    m_featuredLines->setObjectName("featuredLines");
+    m_featuredLines->setWordWrap(true);
+    QFont quote = m_featuredLines->font();
+    quote.setItalic(true);
+    quote.setPointSizeF(quote.pointSizeF() * 1.15);
+    m_featuredLines->setFont(quote);
+    auto *featuredText = new QVBoxLayout;
+    featuredText->setSpacing(2);
+    featuredText->addWidget(featuredKicker);
+    featuredText->addWidget(m_featuredTitle);
+    featuredText->addWidget(m_featuredArtist);
+    featuredText->addSpacing(4);
+    featuredText->addWidget(m_featuredLines);
+    auto *featured = new QHBoxLayout(m_featured);
+    featured->setContentsMargins(14, 12, 18, 12);
+    featured->setSpacing(16);
+    featured->addWidget(m_featuredCover, 0, Qt::AlignTop);
+    featured->addLayout(featuredText, 1);
+    m_featured->hide();
 
     // What friends see on Discord, here too.
     m_nowCard = new QWidget;
@@ -609,16 +753,17 @@ ProfilePage::ProfilePage(QWidget *parent) : QWidget(parent)
     auto *box = new QVBoxLayout(this);
     box->setContentsMargins(28, 22, 28, 16);
     box->setSpacing(12);
-    box->addLayout(head);
+    box->addWidget(m_head);
     box->addSpacing(6);
+    box->addWidget(m_featured);
     box->addWidget(m_nowCard);
     box->addSpacing(8);
     box->addWidget(m_artistsTitle);
     box->addLayout(m_artists);
-    box->addWidget(m_songsTitle);
-    box->addLayout(m_songs);
-    box->addWidget(m_videosTitle);
-    box->addLayout(m_videos);
+    // Top songs and Top videos are left for the yearly summary (Batin,
+    // 2026-12-05): the counts stay, kept on this PC, the lists are not shown.
+    m_songsTitle->hide();
+    m_videosTitle->hide();
     box->addWidget(m_listsTitle);
     box->addLayout(m_listsBox);
     box->addWidget(m_historyTitle);
@@ -744,16 +889,64 @@ void clearLayout(QLayout *layout)
 
 } // namespace
 
-void ProfilePage::setTopSongs(const QList<Song> &songs)
+void ProfilePage::setTopSongs(const QList<Song> &)
 {
-    fillRanked(m_songs, songs);
-    m_songsTitle->setVisible(!songs.isEmpty());
+    // Not shown since 1.7: kept for the yearly summary.
 }
 
-void ProfilePage::setTopVideos(const QList<Song> &videos)
+void ProfilePage::setTopVideos(const QList<Song> &)
 {
-    fillRanked(m_videos, videos);
-    m_videosTitle->setVisible(!videos.isEmpty());
+}
+
+void ProfilePage::setBanner(const QPixmap &banner)
+{
+    m_head->banner = banner;
+    m_head->setContentsMargins(banner.isNull() ? QMargins() : QMargins(28, 28, 28, 28));
+    m_head->setMinimumHeight(banner.isNull() ? 0 : 230);
+    m_head->update();
+}
+
+void ProfilePage::setFeatured(const QPixmap &cover, const QString &title, const QString &artist, const QString &lines)
+{
+    m_featured->setVisible(!title.isEmpty());
+    if (title.isEmpty())
+        return;
+    m_featuredCover->setPixmap(rounded(cover, 76, 8, devicePixelRatioF()));
+    m_featuredTitle->setText(title);
+    m_featuredArtist->setText(artist);
+    m_featuredLines->setText(lines.isEmpty() ? QString() : QStringLiteral("\u201C") + lines + QStringLiteral("\u201D"));
+    m_featuredLines->setVisible(!lines.isEmpty());
+}
+
+void ProfilePage::setWrapped(int year)
+{
+    m_wrapped->setVisible(year > 0);
+    m_wrapped->setText(QStringLiteral("Your %1 Wrapped").arg(year));
+}
+
+void BannerHead::paintEvent(QPaintEvent *)
+{
+    if (banner.isNull())
+        return;
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    const QRectF box = rect();
+    QPainterPath clip;
+    clip.addRoundedRect(box, 12, 12);
+    p.setClipPath(clip);
+    // Filled, as a CSS cover: the middle of the picture, cut to the card.
+    const QSizeF picture = banner.deviceIndependentSize();
+    const qreal scale = qMax(box.width() / picture.width(), box.height() / picture.height());
+    const QSizeF drawn = picture * scale;
+    p.drawPixmap(QRectF(box.center().x() - drawn.width() / 2, box.center().y() - drawn.height() / 2,
+                        drawn.width(), drawn.height()), banner, QRectF(QPointF(0, 0), banner.size()));
+    // Darker at the left, where the name is, so it reads on any picture.
+    QLinearGradient shade(box.topLeft(), box.topRight());
+    shade.setColorAt(0, QColor(0, 0, 0, 170));
+    shade.setColorAt(0.6, QColor(0, 0, 0, 90));
+    shade.setColorAt(1, QColor(0, 0, 0, 30));
+    p.fillRect(box, shade);
 }
 
 void ProfilePage::setHistory(const QList<Played> &plays, bool more, bool keeping)
@@ -859,5 +1052,8 @@ bool ProfilePage::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == m_nowCard && event->type() == QEvent::MouseButtonRelease && onOpenPlaying)
         onOpenPlaying();
+    if (watched == m_featured && event->type() == QEvent::MouseButtonRelease && onPlayFeatured &&
+        static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton)
+        onPlayFeatured();
     return QWidget::eventFilter(watched, event);
 }

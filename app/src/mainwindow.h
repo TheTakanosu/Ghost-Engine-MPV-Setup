@@ -6,6 +6,7 @@
 #include "lyrics.h"
 #include "offline.h"
 #include "profile.h"
+#include "wrapped.h"
 #include "mpvclient.h"
 #include "nowplayingpanel.h"
 #include "resolver.h"
@@ -88,6 +89,9 @@ private:
     void toggleLiked(const QString &target, const QString &title);
     void markLikedRows();
     QSet<QString> likedIds();
+    // The song (and a few of its lines) shown on the profile; no title clears it.
+    void setProfileSong(const QString &target, const QString &title, const QString &artist, const QString &lines);
+    void showProfileSong();
     void showRadioList(const QString &path, int at = -1);   // at: the row playing; -1 asks mpv
     // The artist's page on the search page; of several ("A & B"), the first.
     void goToArtist(const QString &artists);
@@ -511,6 +515,7 @@ private:
     QString m_sharedAvatarUrl;
     void showSharedBy(const QString &tag);
     ListeningStats m_stats;
+    Wrapped m_wrapped;
     int m_historyShown = 20;      // rows of History on the profile; "Show more" adds 50
     bool m_videosSorted = false;  // old song counts that were videos, moved over once
     ProfilePage *m_profilePage = nullptr;
@@ -537,6 +542,7 @@ private:
     QString m_listenPath;
     double m_listenLast = 0;
     double m_listenSeconds = 0;
+    bool m_listenVideo = false;   // what m_listenSeconds were of
     bool m_listenCounted = false;
     Lyrics m_lyrics;                 // the playing song's, once found
     bool m_panelOpen = true;

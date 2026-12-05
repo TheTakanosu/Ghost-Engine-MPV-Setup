@@ -12,6 +12,9 @@
 #include <QWidget>
 #include <functional>
 
+// A file of the app's own in %LOCALAPPDATA%\TheTakanosu\Ghost Engine.
+QString dataFile(const QString &name);
+
 class QLabel;
 class QPushButton;
 class QListWidget;
@@ -114,10 +117,28 @@ public:
     QList<Count> topLists(int count) const;   // names are the lists' paths
     QDateTime since() const;
     bool empty() const;
+    // Seconds of a song or video heard, added to this year's total once it
+    // ends (or another starts).
+    void listenedFor(int seconds, bool video);
+    // One year's counts, as kept in listening.json under "years" (songs,
+    // videos, artists, days, hours, songPlays, videoPlays, songSeconds,
+    // videoSeconds, from): what a yearly summary is made of.
+    QJsonObject year(int year) const;
 
 private:
+    void countInYear(const QString &title, const QString &artist, const QString &id, bool video);
     void save() const;
     QJsonObject m_data;
+};
+
+// The profile card's ground: the user's banner, filled and shaded, or none.
+class BannerHead : public QWidget {
+public:
+    using QWidget::QWidget;
+    QPixmap banner;
+
+protected:
+    void paintEvent(QPaintEvent *) override;
 };
 
 // The profile page: the Discord card at the top, what is playing now, as
@@ -146,12 +167,28 @@ public:
 
     std::function<void()> onOpenPlaying;
 
+    void setBanner(const QPixmap &banner);   // null: none
+    std::function<void(const QPoint &global)> onBannerMenu;
+    // The song shown on the profile, with a few of its lines; no title hides it.
+    void setFeatured(const QPixmap &cover, const QString &title, const QString &artist, const QString &lines);
+    std::function<void()> onPlayFeatured;
+    std::function<void(const QPoint &global)> onFeaturedMenu;
+    void setWrapped(int year);   // 0 hides its button
+    std::function<void()> onWrapped;
+
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
 private:
     void fillRanked(QVBoxLayout *into, const QList<Song> &songs);
 
+    BannerHead *m_head;
+    QPushButton *m_wrapped;
+    QWidget *m_featured;
+    QLabel *m_featuredCover;
+    QLabel *m_featuredTitle;
+    QLabel *m_featuredArtist;
+    QLabel *m_featuredLines;
     QLabel *m_avatar;
     QLabel *m_name;
     QLabel *m_info;

@@ -58,6 +58,8 @@ public:
     void setPosition(double seconds);
     void setTint(const QColor &tint);
     std::function<void(double seconds)> onSeek;
+    // The selected lines, for the profile with the song they are from.
+    std::function<void(const QString &lines)> onPutOnProfile;
     // Shown when nothing is found: a search for the song on Genius, in the
     // browser (Genius lets no app take its lyrics).
     void setSearchText(const QString &text);

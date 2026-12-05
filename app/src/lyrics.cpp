@@ -571,6 +571,14 @@ void LyricsView::contextMenuEvent(QContextMenuEvent *event)
         update();
     });
     menu.addSeparator();
+    // A few lines under the song on the profile (Batin, 2026-12-05).
+    if (onPutOnProfile && m_selFrom >= 0) {
+        const int lines = qAbs(m_selTo - m_selFrom) + 1;
+        QAction *put = menu.addAction(lines <= 4 ? QStringLiteral("Put these lines on my profile")
+                                                 : QStringLiteral("Put on my profile (4 lines at most)"),
+                                      this, [this] { onPutOnProfile(selectedText()); });
+        put->setEnabled(lines <= 4);
+    }
     menu.addAction("Save lyrics as...", this, &LyricsView::saveLyrics);
     menu.exec(event->globalPos());
 }
