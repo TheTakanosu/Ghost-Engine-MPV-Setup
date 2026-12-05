@@ -8164,6 +8164,8 @@ void MainWindow::updateVideoPage()
         m_videoPage->setList(p.name, entries);
         if (entries.size() == 1)
             extendSingleVideo(list, youtube::videoId(entries.first().target));
+        else
+            adoptRelated(list, p.readEntries());
     }
     const QString path = m_mpv.property("path").toString();
     QString id = youtube::videoId(m_mpv.property("user-data/ghost/source").toString());
@@ -8231,14 +8233,41 @@ void MainWindow::extendSingleVideo(const QString &list, const QString &id)
     m_relatedList = list;
     m_relatedId = id;
     m_relatedNext.clear();
+    m_relatedAsked = true;
+    m_relatedEmpty = 0;
     m_relatedSeen = {id};
     for (const PlaylistEntry &e : Playlist::peek(list).readEntries())
         m_relatedSeen.insert(youtube::videoId(e.target));
     addRelated(list, id, {});
 }
 
+void MainWindow::adoptRelated(const QString &list, const QVector<PlaylistEntry> &entries)
+{
+    // A lone video's list already grown in an earlier run (the app was
+    // closed and opened again): it goes on as well (Batin, 2026-12-06: it
+    // stayed at 21). Its first page is asked again when the end is reached,
+    // the videos already there left out.
+    if (list == m_relatedList || entries.isEmpty() ||
+        !QFileInfo(list).absolutePath().startsWith(QFileInfo(foundFolder()).absoluteFilePath(), Qt::CaseInsensitive))
+        return;
+    const QString id = youtube::videoId(entries.first().target);
+    if (id.isEmpty())
+        return;
+    m_extendedLists.insert(list);
+    m_relatedList = list;
+    m_relatedId = id;
+    m_relatedNext.clear();
+    m_relatedAsked = false;
+    m_relatedBusy = false;
+    m_relatedEmpty = 0;
+    m_relatedSeen.clear();
+    for (const PlaylistEntry &e : entries)
+        m_relatedSeen.insert(youtube::videoId(e.target));
+}
+
 void MainWindow::addRelated(const QString &list, const QString &id, const QString &next)
 {
+    m_relatedAsked = true;
     m_relatedBusy = true;
     m_ytClient.relatedPage(id, next, [this, list, id](QVector<ytmusic::Item> items, const QString &after) {
         if (list != m_relatedList || id != m_relatedId)
@@ -8259,7 +8288,15 @@ void MainWindow::addRelated(const QString &list, const QString &id, const QStrin
             if (add.size() >= 20)
                 break;
         }
-        if (add.isEmpty() || !Playlist::append(list, add))
+        if (add.isEmpty()) {
+            // All of it there already (a list grown before): on to the next
+            // page by itself, a few at most, so scrolling does not stop here.
+            if (!after.isEmpty() && ++m_relatedEmpty <= 3)
+                addRelated(list, id, after);
+            return;
+        }
+        m_relatedEmpty = 0;
+        if (!Playlist::append(list, add))
             return;
         // mpv names them only from a list file: the panel's "Next in queue"
         // showed their address, so their names are kept here. They are the
@@ -8277,8 +8314,10 @@ void MainWindow::moreRelated()
 {
     // The side list goes on as the page is scrolled to its end, as YouTube's
     // does (Batin, 2026-12-05: it stopped at twenty).
-    if (m_relatedBusy || m_relatedNext.isEmpty() || m_relatedList.isEmpty() || playingListPath() != m_relatedList)
+    if (m_relatedBusy || m_relatedList.isEmpty() || playingListPath() != m_relatedList)
         return;
+    if (m_relatedAsked && m_relatedNext.isEmpty())
+        return;   // YouTube has no more
     addRelated(m_relatedList, m_relatedId, m_relatedNext);
 }
 
@@ -8308,6 +8347,7 @@ bool MainWindow::refreshRelated()
     }
     m_relatedId = id;
     m_relatedNext.clear();
+    m_relatedEmpty = 0;
     m_relatedSeen.clear();
     for (int i = 0; i <= pos; ++i)
         m_relatedSeen.insert(youtube::videoId(entries.value(i).target));
