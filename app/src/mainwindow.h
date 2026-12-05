@@ -493,6 +493,7 @@ private:
     void armStartReset(int entry);
     QHash<QString, QString> m_descriptions;   // video id -> its description
     QString m_describing;            // the id being fetched
+    QHash<QString, int> m_describeTries;   // video id -> failed asks in a row
     void describeVideo(const QString &id);
     QHash<QString, QString> m_songInfo;   // a song's entry -> what yt-dlp printed about it
     void showSongInfo(const QString &target, const QString &title, const QString &artist);

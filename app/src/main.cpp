@@ -6,6 +6,7 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QDir>
+#include <QFileInfo>
 #include <QSettings>
 
 #include <windows.h>
@@ -101,6 +102,16 @@ int main(int argc, char *argv[])
     // "--startup": opened by Windows at sign-in (Settings > Playback).
     QStringList files = app.arguments().mid(1);
     const bool atStartup = files.removeAll(QStringLiteral("--startup")) > 0;
+    // Started at sign-in, or by Explorer, the app's folder is System32, and
+    // yt-dlp and mpv run in it: yt-dlp writes a test piece of a video with
+    // only HLS formats there and gets "Permission denied", so the video page
+    // had no channel, views or description (Batin, 2026-12-05). The temp
+    // folder instead, which is always writable; files named on the command
+    // line made whole first.
+    for (QString &file : files)
+        if (!file.isEmpty())
+            file = QFileInfo(file).absoluteFilePath();
+    QDir::setCurrent(QDir::tempPath());
     if (handOver(files.isEmpty() ? QStringList{""} : files))
         return 0;
     {

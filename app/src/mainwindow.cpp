@@ -8166,13 +8166,34 @@ void MainWindow::describeVideo(const QString &id)
     connect(proc, &QProcess::finished, this, [this, proc, id, show] {
         proc->deleteLater();
         const QString text = QString::fromUtf8(proc->readAllStandardOutput()).trimmed();
-        m_descriptions.insert(id, text);
         if (m_describing == id)
             m_describing.clear();
-        const QString now = youtube::videoId(m_mpv.property("user-data/ghost/source").toString().isEmpty()
-                                                 ? m_mpv.property("path").toString()
-                                                 : m_mpv.property("user-data/ghost/source").toString());
-        if (m_preview ? m_previewTab.id == id : now == id)
+        const auto shown = [this, id] {
+            const QString source = m_mpv.property("user-data/ghost/source").toString();
+            const QString now = youtube::videoId(source.isEmpty() ? m_mpv.property("path").toString() : source);
+            return m_preview ? m_previewTab.id == id : now == id;
+        };
+        // yt-dlp came back with nothing (YouTube or the line hiccuped): the
+        // page had no channel picture, Follow, views or description, and
+        // kept the nothing for the rest of the session (Batin, 2026-12-05,
+        // the same call worked a minute later). Not kept; asked again a few
+        // seconds on while the video is still the one shown, and again the
+        // next time it is opened.
+        if (!text.contains(QLatin1Char('|'))) {
+            const QStringList said = QString::fromUtf8(proc->readAllStandardError()).trimmed().split(QLatin1Char('\n'));
+            const int tries = ++m_describeTries[id];
+            playLog(QStringLiteral("describe %1 failed (try %2, exit %3): %4")
+                        .arg(id).arg(tries).arg(proc->exitCode()).arg(said.last().left(200)));
+            if (tries <= 3)
+                QTimer::singleShot(3000 * tries, this, [this, id, shown] {
+                    if (shown())
+                        describeVideo(id);
+                });
+            return;
+        }
+        m_describeTries.remove(id);
+        m_descriptions.insert(id, text);
+        if (shown())
             show(text);
     });
     proc->start(QFileInfo(findMpv()).absoluteDir().filePath("yt-dlp.exe"),
