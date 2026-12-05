@@ -527,7 +527,12 @@ LyricCardDialog::LyricCardDialog(const QString &lines, const QString &title, con
         m_font->setItemData(at, face, Qt::FontRole);
         m_font->setItemData(at, QSize(240, 28), Qt::SizeHintRole);
     }
-    m_font->setCurrentIndex(qMax(0, m_font->findData(current)));
+    // A font kept from before that is no longer listed (a bitmap one) falls
+    // back to Segoe UI, not to whichever font comes first.
+    int fontAt = m_font->findData(current);
+    if (fontAt < 0)
+        fontAt = m_font->findData(QStringLiteral("Segoe UI"));
+    m_font->setCurrentIndex(qMax(0, fontAt));
     m_bold = pill(QStringLiteral("Bold"));
     m_bold->setChecked(m_spec.font.weight() >= QFont::DemiBold);
     m_italic = pill(QStringLiteral("Italic"));
@@ -584,7 +589,8 @@ LyricCardDialog::LyricCardDialog(const QString &lines, const QString &title, con
     int row = 0;
     auto add = [&](const QString &name, QWidget *w) {
         if (!name.isEmpty())
-            form->addWidget(rowLabel(name), row, 0, Qt::AlignTop | Qt::AlignLeft);
+            form->addWidget(rowLabel(name), row, 0,
+                            (w == m_lines ? Qt::AlignTop : Qt::AlignVCenter) | Qt::AlignLeft);
         form->addWidget(w, row++, 1);
     };
     auto addRow = [&](const QString &name, QList<QWidget *> widgets) {

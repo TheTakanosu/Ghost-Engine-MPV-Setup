@@ -937,7 +937,7 @@ MainWindow::MainWindow()
         const LyricCardDialog::Who who{m_profile.known() ? m_profile.name() : QString(),
                                        m_profile.known() ? m_profile.handle() : QString(), m_profile.avatar()};
         new LyricCardDialog(lines, track.isEmpty() ? m_mpv.property("media-title").toString() : track, artist,
-                            m_covers.get(id, ThumbnailCache::Size::Hero), who, centralWidget() ? centralWidget() : this);
+                            m_covers.get(id, ThumbnailCache::Size::Hero), who, this);
     };
     m_lyricsView->onPutOnProfile = [this](const QString &lines) {
         const auto [artist, track] = playingSong();
