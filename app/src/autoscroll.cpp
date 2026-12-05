@@ -3,6 +3,7 @@
 #include "tabs.h"
 #include "theme.h"
 
+#include <QAbstractItemView>
 #include <QAbstractScrollArea>
 #include <QApplication>
 #include <QCursor>
@@ -105,18 +106,59 @@ QAbstractScrollArea *AutoScroll::areaFor(QWidget *widget) const
     return nullptr;
 }
 
+namespace {
+
+// Whether a widget is in a list (an item view): those take the middle button
+// for a press like any other, and a list a press was made in drags its
+// selected rows when the mouse then moves with a button held.
+bool inItemView(QObject *watched)
+{
+    if (!watched->isWidgetType())
+        return false;
+    for (QWidget *w = static_cast<QWidget *>(watched); w; w = w->parentWidget()) {
+        if (dynamic_cast<TabStrip *>(w))
+            return false;
+        if (qobject_cast<QAbstractItemView *>(w))
+            return true;
+        if (w->isWindow())
+            break;
+    }
+    return false;
+}
+
+} // namespace
+
 bool AutoScroll::eventFilter(QObject *watched, QEvent *event)
 {
     const QEvent::Type type = event->type();
+    // The middle button never reaches a list: a quick second click came as a
+    // double-click, which a list takes as a press, and moving the mouse with
+    // the wheel held then dragged the song under it to another place
+    // (Batin, 2026-12-05). Its moves while held do not reach one either: a
+    // list drags the rows of its last press whatever button is down.
+    if (type == QEvent::MouseMove) {
+        const Qt::MouseButtons held = static_cast<QMouseEvent *>(event)->buttons();
+        if ((held & Qt::MiddleButton) && !(held & (Qt::LeftButton | Qt::RightButton))) {
+            if (m_area && !m_moved && (QCursor::pos() - m_origin).manhattanLength() > kDead * 2)
+                m_moved = true;
+            if (inItemView(watched))
+                return true;
+        }
+    }
     if (!m_area) {
-        if (type != QEvent::MouseButtonPress || static_cast<QMouseEvent *>(event)->button() != Qt::MiddleButton)
+        const bool middle = (type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick ||
+                             type == QEvent::MouseButtonRelease) &&
+                            static_cast<QMouseEvent *>(event)->button() == Qt::MiddleButton;
+        if (!middle)
             return false;
-        auto *mouse = static_cast<QMouseEvent *>(event);
-        QAbstractScrollArea *area = watched->isWidgetType() ? areaFor(static_cast<QWidget *>(watched)) : nullptr;
-        if (!area)
-            return false;
-        start(area, mouse->globalPosition().toPoint());
-        return true;
+        if (type != QEvent::MouseButtonRelease) {
+            auto *mouse = static_cast<QMouseEvent *>(event);
+            if (QAbstractScrollArea *area = watched->isWidgetType() ? areaFor(static_cast<QWidget *>(watched)) : nullptr) {
+                start(area, mouse->globalPosition().toPoint());
+                return true;
+            }
+        }
+        return inItemView(watched);
     }
 
     switch (type) {
