@@ -2458,6 +2458,7 @@ void MainWindow::showPlaylistMenu(int index, const QPoint &at)
                    [this, index] { editDescription(index); });
     menu.addAction("Share", this, [this, index] { shareList(index); });
     menu.addAction("Export a copy...", this, [this, index] { exportPlaylist(index); });
+    menu.addAction("Export as text for Spotify...", this, [this, index] { exportPlaylistText(index); });
     menu.addAction("Show in folder", this, [path] {
         QProcess::startDetached("explorer.exe", {"/select,", QDir::toNativeSeparators(path)});
     });
@@ -4533,6 +4534,50 @@ void MainWindow::exportPlaylist(int index)
     QFile::remove(target);
     if (!QFile::copy(all[index].path, target))
         QMessageBox::warning(this, "Export a copy", "The copy couldn't be written there.");
+}
+
+void MainWindow::exportPlaylistText(int index)
+{
+    // One "Artist - Song" a line, which a converter such as TuneMyMusic
+    // ("Free text") turns into a Spotify playlist (Batin, 2026-12-05). The
+    // app never signs in to Spotify: the text goes on the clipboard and,
+    // if wanted, in a file.
+    const auto &all = m_library.playlists();
+    if (index < 0 || index >= all.size())
+        return;
+    QStringList lines;
+    for (const PlaylistEntry &e : all[index].readEntries()) {
+        const QString line = e.title.simplified();
+        if (!line.isEmpty())
+            lines << line;
+    }
+    if (lines.isEmpty())
+        return;
+    const QString text = lines.join(QStringLiteral("\r\n")) + QStringLiteral("\r\n");
+    QApplication::clipboard()->setText(text);
+
+    QMessageBox box(this);
+    box.setWindowTitle("Export as text for Spotify");
+    box.setText(QStringLiteral("%1 songs copied as \"Artist - Song\", one a line.").arg(lines.size()));
+    box.setInformativeText("Paste them into a converter such as TuneMyMusic (Free text) to make the list on Spotify.");
+    QPushButton *save = box.addButton("Save as a file...", QMessageBox::ActionRole);
+    box.addButton(QMessageBox::Ok);
+    box.exec();
+    if (box.clickedButton() != save)
+        return;
+    static const QRegularExpression forbidden(QStringLiteral(R"([\\/:*?"<>|]+)"));
+    QString clean = all[index].name;
+    clean.replace(forbidden, QStringLiteral(" ")).replace(QRegularExpression(QStringLiteral(R"(\s+)")), QStringLiteral(" "));
+    clean = clean.trimmed();
+    if (clean.isEmpty())
+        clean = QStringLiteral("playlist");
+    const QString target = QFileDialog::getSaveFileName(this, "Export as text",
+        QStandardPaths::writableLocation(QStandardPaths::DesktopLocation) + '/' + clean + ".txt", "Text (*.txt)");
+    if (target.isEmpty())
+        return;
+    QFile file(target);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) || file.write(text.toUtf8()) < 0)
+        QMessageBox::warning(this, "Export as text", "The file couldn't be written there.");
 }
 
 void MainWindow::changeZoom(qreal step)

@@ -321,6 +321,7 @@ private:
     void fillDurations();
     void openPlayingList();
     void exportPlaylist(int index);
+    void exportPlaylistText(int index);   // "Artist - Song" lines, for Spotify converters
     void changeZoom(qreal step);
     void applyZoom(qreal zoom);   // changeZoom gathers wheel steps, this applies them once
     QTimer *m_zoomSoon = nullptr;
