@@ -56,17 +56,55 @@ QRectF placed(const QRectF &box, const QSizeF &source, qreal zoom, const QPointF
     return {centre.x() - drawn.width() / 2, centre.y() - drawn.height() / 2, drawn.width(), drawn.height()};
 }
 
-// A soft blur without a blur filter: down to a few pixels and up again in
-// two smooth steps. `amount` 0..100; 0 leaves it sharp.
+// One pass of a box blur along rows (or columns), radius `r`, with a
+// running sum: three passes each way come close to a Gaussian.
+void boxPass(QImage &img, int r, bool rows)
+{
+    const int w = img.width(), h = img.height();
+    const int lines = rows ? h : w, length = rows ? w : h;
+    QVector<quint32> line(length);
+    for (int l = 0; l < lines; ++l) {
+        auto at = [&](int i) -> quint32 & {
+            return rows ? reinterpret_cast<quint32 *>(img.scanLine(l))[i]
+                        : reinterpret_cast<quint32 *>(img.scanLine(i))[l];
+        };
+        for (int i = 0; i < length; ++i)
+            line[i] = at(i);
+        int sum[4] = {0, 0, 0, 0};
+        auto add = [&](quint32 px, int sign) {
+            sum[0] += sign * int(px >> 24);
+            sum[1] += sign * int((px >> 16) & 255);
+            sum[2] += sign * int((px >> 8) & 255);
+            sum[3] += sign * int(px & 255);
+        };
+        const int span = 2 * r + 1;
+        for (int i = -r; i <= r; ++i)
+            add(line[qBound(0, i, length - 1)], 1);
+        for (int i = 0; i < length; ++i) {
+            at(i) = (quint32(sum[0] / span) << 24) | (quint32(sum[1] / span) << 16) | (quint32(sum[2] / span) << 8) |
+                    quint32(sum[3] / span);
+            add(line[qBound(0, i + r + 1, length - 1)], 1);
+            add(line[qBound(0, i - r, length - 1)], -1);
+        }
+    }
+}
+
+// A real blur (the first one only shrank and grew the picture, which
+// looked like big pixels, Batin 2026-12-05). Worked on a smaller copy so it
+// stays quick, then smoothed back up: nothing sharp is left to show the
+// steps. `amount` 0..100; 0 leaves it sharp.
 QImage blurred(const QImage &source, int amount)
 {
     if (amount <= 0 || source.isNull())
         return source;
-    const qreal keep = std::pow(1.0 - qBound(0, amount, 100) / 101.0, 2.2);
-    const int small = qMax(6, int(source.width() * keep));
-    QImage down = source.scaledToWidth(small, Qt::SmoothTransformation);
-    QImage mid = down.scaledToWidth(qMin(source.width(), small * 4), Qt::SmoothTransformation);
-    return mid.scaledToWidth(source.width(), Qt::SmoothTransformation);
+    const int work = qMin(source.width(), 480);
+    QImage img = source.scaledToWidth(work, Qt::SmoothTransformation).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    const int radius = qMax(1, int(work * 0.045 * amount / 100.0));
+    for (int pass = 0; pass < 3; ++pass) {
+        boxPass(img, radius, true);
+        boxPass(img, radius, false);
+    }
+    return work == source.width() ? img : img.scaledToWidth(source.width(), Qt::SmoothTransformation);
 }
 
 // The picture as it is drawn, made no larger than it will be shown first,
@@ -165,13 +203,18 @@ QImage render(const Spec &spec, qreal scale)
         break;
     }
     case Ground::BlurredCover:
-        drawPicture(p, all, spec.cover.toImage(), 1, {}, qMax(spec.blur, 1), scale);
-        p.fillRect(all, QColor(0, 0, 0, qBound(0, spec.dim, 80) * 255 / 100));
+    case Ground::Picture: {
+        if (spec.ground == Ground::BlurredCover)
+            drawPicture(p, all, spec.cover.toImage(), 1, {}, qMax(spec.blur, 1), scale);
+        else
+            drawPicture(p, all, spec.picture, spec.zoom, spec.pan, spec.blur, scale);
+        // -100 (all white) .. 0 .. 100 (all black) over it (Batin, 2026-12-05:
+        // from white to black, not only darker).
+        const int shade = qBound(-100, spec.dim, 100);
+        p.fillRect(all, shade >= 0 ? QColor(0, 0, 0, shade * 255 / 100) : QColor(255, 255, 255, -shade * 255 / 100));
+        light = shade > -35;
         break;
-    case Ground::Picture:
-        drawPicture(p, all, spec.picture, spec.zoom, spec.pan, spec.blur, scale);
-        p.fillRect(all, QColor(0, 0, 0, qBound(0, spec.dim, 80) * 255 / 100));
-        break;
+    }
     case Ground::Transparent:
         break;   // nothing: pasted over a chat or a picture, only the words show
     }
@@ -515,14 +558,14 @@ LyricCardDialog::LyricCardDialog(const QString &lines, const QString &title, con
     pictureBox->addWidget(hint, 1);
 
     m_blur = slider(0, 100, m_spec.blur);
-    m_dim = slider(0, 80, m_spec.dim);
+    m_dim = slider(-100, 100, m_spec.dim);
     m_blurRow = new QWidget;
     auto *blurBox = new QGridLayout(m_blurRow);
     blurBox->setContentsMargins(0, 0, 0, 0);
     blurBox->setHorizontalSpacing(10);
     blurBox->addWidget(rowLabel(QStringLiteral("Blur")), 0, 0);
     blurBox->addWidget(m_blur, 0, 1);
-    blurBox->addWidget(rowLabel(QStringLiteral("Darken")), 1, 0);
+    blurBox->addWidget(rowLabel(QStringLiteral("Light / dark")), 1, 0);
     blurBox->addWidget(m_dim, 1, 1);
 
     // Fonts that scale: the old bitmap ones (Fixedsys, Courier) drew a few
@@ -532,6 +575,16 @@ LyricCardDialog::LyricCardDialog(const QString &lines, const QString &title, con
     m_font->setMaxVisibleItems(14);
     m_font->view()->setTextElideMode(Qt::ElideRight);
     const QString current = m_spec.font.family();
+    // The app's own font first, to find the way back to it (Batin, 2026-12-05).
+    m_font->addItem(QStringLiteral("Default (Segoe UI)"), QStringLiteral("Segoe UI"));
+    {
+        QFont face(QStringLiteral("Segoe UI"));
+        face.setPointSizeF(10.5);
+        face.setBold(true);
+        m_font->setItemData(0, face, Qt::FontRole);
+        m_font->setItemData(0, QSize(240, 28), Qt::SizeHintRole);
+    }
+    m_font->insertSeparator(1);
     for (const QString &family : QFontDatabase::families()) {
         if (!QFontDatabase::isSmoothlyScalable(family) || QFontDatabase::isPrivateFamily(family) ||
             family.startsWith('@'))

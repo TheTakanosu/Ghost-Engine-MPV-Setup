@@ -280,7 +280,8 @@ void LyricsView::setLyrics(const Lyrics &lyrics, const QString &title)
     m_genius->setVisible(!lyrics.found && !m_searchText.isEmpty());
     m_copy->setVisible(lyrics.found);
     m_save->setVisible(lyrics.found);
-    m_share->setVisible(lyrics.found && onShareLines);
+    // A song without lyrics can still be shared, with words of one's own.
+    m_share->setVisible(bool(onShareLines));
     m_selFrom = m_selTo = -1;
     resizeEvent(nullptr);
     m_scroll = m_targetScroll = 0;
@@ -304,7 +305,8 @@ void LyricsView::resizeEvent(QResizeEvent *)
     m_save->move(width() - m_save->width() - 24, height() - m_save->height() - 18);
     m_copy->move(m_save->x() - m_copy->width() - 8, m_save->y());
     m_share->adjustSize();
-    m_share->move(m_copy->x() - m_share->width() - 8, m_save->y());
+    // Alone (no lyrics: no Copy or Save) it takes their corner.
+    m_share->move(m_copy->isHidden() ? width() - m_share->width() - 24 : m_copy->x() - m_share->width() - 8, m_save->y());
     m_sync->adjustSize();
     m_sync->move((width() - m_sync->width()) / 2, m_save->y());
 }
