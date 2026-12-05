@@ -111,12 +111,19 @@ int main(int argc, char *argv[])
             run.setValue(QStringLiteral("Ghost Engine"), line);
     }
 
-    // Song lists play with no mpv window by default since 1.3.3. Someone who
-    // used the app before and never chose keeps the window they had.
+    // Song lists play with no mpv window by default. 1.3.3 kept the window
+    // for people who had used the app before (it was on then), by "has a
+    // window geometry and never chose". But a new user has a geometry from
+    // the second start on and still never chose, so everyone who installed
+    // after 1.3.3 got the window from their second start (a friend of
+    // Batin's, 2026-12-05). Off once for everyone, then theirs to choose;
+    // written on the first start too, so it is never guessed again.
     {
         QSettings settings;
-        if (!settings.contains("player/window") && settings.contains("window/geometry"))
-            settings.setValue("player/window", true);
+        if (!settings.value("player/windowReset172").toBool()) {
+            settings.setValue("player/window", false);
+            settings.setValue("player/windowReset172", true);
+        }
     }
 
     theme::apply(app);

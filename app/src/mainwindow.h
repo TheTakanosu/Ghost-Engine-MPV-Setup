@@ -610,6 +610,7 @@ private:
     std::optional<QPoint> m_miniAt; // where it was dragged to
     int m_miniWidth = 0;            // as it was sized (0: the default)
     QPointer<QWidget> m_beforeVideo; // the page the video page was opened over
+    QPointer<class SpotifyImportDialog> m_spotifyImport;   // Import from Spotify, while open
     QRect m_videoArea;              // the picture's visible part, global
     bool m_barFits = false;         // its bottom edge is in view, so the controls can show there
     int m_keepAspect = -1;          // what mpv was last told: its window has the video's shape

@@ -1,5 +1,7 @@
 #include "spotifyimport.h"
 
+#include <QCloseEvent>
+
 #include <QDialogButtonBox>
 #include <QInputDialog>
 #include <QJsonArray>
@@ -233,6 +235,7 @@ SpotifyImportDialog::SpotifyImportDialog(QWidget *parent) : QDialog(parent)
     column->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, this, [this] {
         m_importer.cancel();
+        m_reading = false;
         reject();
     });
     connect(m_import, &QPushButton::clicked, this, &SpotifyImportDialog::begin);
@@ -240,10 +243,19 @@ SpotifyImportDialog::SpotifyImportDialog(QWidget *parent) : QDialog(parent)
     connect(&m_importer, &spotify::Importer::progress, this, [this](int done, int total) {
         m_bar->setRange(0, qMax(1, total));
         m_bar->setValue(done);
-        m_status->setText(QStringLiteral("%1 / %2").arg(done).arg(total));
+        m_status->setText(QStringLiteral("%1 / %2   You can keep using Ghost Engine; closing this window keeps the import going.")
+                              .arg(done)
+                              .arg(total));
     });
     connect(&m_importer, &spotify::Importer::finished, this,
             [this](QString name, const QVector<spotify::Track> &tracks, int unread, const QString &error) {
+        m_reading = false;
+        // Put away while it read: back in sight for the name or the error.
+        if (!isVisible()) {
+            show();
+            raise();
+            activateWindow();
+        }
         m_import->setEnabled(true);
         m_text->setEnabled(true);
         if (!error.isEmpty()) {
@@ -278,9 +290,24 @@ void SpotifyImportDialog::begin()
     }
     m_import->setEnabled(false);
     m_text->setEnabled(false);
+    m_reading = true;
     m_bar->show();
     m_bar->setRange(0, 0);
     m_status->setText(request.kind == spotify::Request::Tracks ? QStringLiteral("0 / %1").arg(request.trackIds.size())
                                                                : QStringLiteral("Reading the list..."));
     m_importer.start(request);
+}
+
+void SpotifyImportDialog::closeEvent(QCloseEvent *event)
+{
+    // The window's X while it reads only puts it away: a long list takes a
+    // while, and the app stays free meanwhile (Batin, 2026-12-05).
+    if (m_reading) {
+        event->ignore();
+        hide();
+        if (onHiddenWhileReading)
+            onHiddenWhileReading();
+        return;
+    }
+    QDialog::closeEvent(event);
 }

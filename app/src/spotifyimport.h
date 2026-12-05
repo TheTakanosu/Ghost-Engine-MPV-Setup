@@ -69,9 +69,16 @@ public:
     explicit SpotifyImportDialog(QWidget *parent = nullptr);
     // Called with the list read and its name (asked for a track list).
     std::function<void(const QString &name, const QVector<spotify::Track> &tracks)> onImported;
+    // Closed while it reads: it goes on out of sight, and comes back when
+    // done (said by the app, with a toast).
+    std::function<void()> onHiddenWhileReading;
+
+protected:
+    void closeEvent(QCloseEvent *event) override;
 
 private:
     void begin();
+    bool m_reading = false;
     QPlainTextEdit *m_text;
     QLabel *m_status;
     QProgressBar *m_bar;

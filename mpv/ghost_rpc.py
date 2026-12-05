@@ -33,12 +33,36 @@ for _stream in (sys.stdout, sys.stderr):
 # dependency would otherwise be an agent that dies without ever saying why.
 # The message is still worth printing: running ghost_rpc.bat by hand is the
 # way to see it, and that launcher installs the dependency itself.
+#
+# Started with a Python that lacks it (another one than setup gave it to, or
+# one installed later), the agent installs it into its own Python, as
+# ghost_rpc.bat does, quietly and once: before this the presence came only
+# after the .bat had been run by hand (a friend of Batin's, 2026-12-05).
+def _install_pypresence() -> bool:
+    import subprocess
+    try:
+        subprocess.run(
+            [sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "pypresence"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=180, check=True,
+        )
+        return True
+    except Exception:
+        return False
+
+
 try:
     from pypresence import ActivityType, Presence  # noqa: E402
 except ImportError:
-    print("[!] pypresence is not installed. Run ghost_rpc.bat once, or:")
-    print("    py -m pip install -r requirements.txt")
-    sys.exit(1)
+    if _install_pypresence():
+        import importlib
+        importlib.invalidate_caches()
+    try:
+        from pypresence import ActivityType, Presence  # noqa: E402,F811
+    except ImportError:
+        print("[!] pypresence is not installed. Run ghost_rpc.bat once, or:")
+        print("    py -m pip install -r requirements.txt")
+        sys.exit(1)
 
 # Public Discord *application* id (not a bot token) — override it with your own
 # via GHOST_RPC_CLIENT_ID if you are running your own build.

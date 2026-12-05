@@ -566,6 +566,11 @@ const QList<QPair<QString, QStringList>> &allNotes()
         {QStringLiteral("1.7.1"), {
             "Scroll with the middle button, as in a browser: click the wheel on any page, move the mouse above or below the mark to scroll that way (faster the farther you go), and click again or press Escape to stop. Or hold the wheel down and drag. A tab's middle click still closes it.",
         }},
+        {QStringLiteral("1.7.2"), {
+            "Import from Spotify is a window of its own: play songs and open playlists while it reads, or close it and it carries on, coming back when it's done.",
+            "The mpv window for song lists is off again: since 1.3.3 it came on by itself from the app's second start. Turn it on in Settings > Player if you want it.",
+            "Discord Rich Presence starts on its own after setup, with no need to run ghost_rpc.bat: it finds the Python that has what it needs, and installs that if it is missing.",
+        }},
     };
     return notes;
 }

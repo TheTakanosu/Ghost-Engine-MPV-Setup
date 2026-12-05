@@ -115,10 +115,53 @@ mp.add_periodic_timer(2, export_advanced_presence)
 
 local AGENT = mp.command_native({"expand-path", "~~/ghost_rpc.py"})
 
--- pythonw first: python.exe would flash a console window on every launch.
-local INTERPRETERS = package.config:sub(1, 1) == "\\"
-    and {"pythonw.exe", "pyw.exe", "python.exe"}
-    or {"python3", "python"}
+local WINDOWS = package.config:sub(1, 1) == "\\"
+
+-- Which Python to start it with. pythonw first: python.exe would flash a
+-- console window on every launch.
+--
+-- The first pythonw.exe on PATH was the only guess, and it went wrong for a
+-- friend of Batin's (2026-12-05): the presence came only after ghost_rpc.bat
+-- had been run. PATH can lead to another Python than the one pypresence went
+-- into, or to none at all in a program started before the installer put
+-- Python on it. So, in order: the Python the installer gave pypresence to
+-- (written next to the agent), PATH's, then where python.org's installer
+-- puts Python for one user, newest first. An agent started with a Python
+-- that lacks pypresence installs it itself (ghost_rpc.py).
+local function interpreters()
+    if not WINDOWS then
+        return {"python3", "python"}
+    end
+    local list = {}
+    local noted = io.open(mp.command_native({"expand-path", "~~/ghost_rpc_python.txt"}), "r")
+    if noted then
+        local path = (noted:read("*l") or ""):gsub("^\239\187\191", ""):gsub("%s+$", "")
+        noted:close()
+        if path ~= "" and utils.file_info(path) then
+            list[#list + 1] = path
+        end
+    end
+    list[#list + 1] = "pythonw.exe"
+    list[#list + 1] = "pyw.exe"
+    local base = (os.getenv("LOCALAPPDATA") or "") .. "\\Programs\\Python"
+    list[#list + 1] = base .. "\\Launcher\\pyw.exe"
+    local found = {}
+    for _, name in ipairs(utils.readdir(base, "dirs") or {}) do
+        local minor = name:match("^Python3(%d+)")
+        if minor then
+            found[#found + 1] = {tonumber(minor), base .. "\\" .. name .. "\\pythonw.exe"}
+        end
+    end
+    table.sort(found, function(a, b) return a[1] > b[1] end)
+    for _, f in ipairs(found) do
+        if utils.file_info(f[2]) then
+            list[#list + 1] = f[2]
+        end
+    end
+    list[#list + 1] = "python.exe"
+    return list
+end
+local INTERPRETERS = interpreters()
 
 local function start_agent(index)
     if index > #INTERPRETERS then

@@ -488,6 +488,18 @@ try {
             & $py.Path -m pip install --quiet --disable-pip-version-check pypresence
             if ($LASTEXITCODE -eq 0) { Say "pypresence installed" "Green" }
             else { Say "pip failed. Run 'py -m pip install pypresence' yourself." "Yellow" }
+            # mpv starts the agent with the first pythonw.exe on PATH, which
+            # can be another Python than the one pypresence just went into,
+            # or none at all until Windows hands the new PATH to programs
+            # already running: the presence never came until ghost_rpc.bat
+            # was run (a friend of Batin's, 2026-12-05). The one that has it
+            # is written down; rpc_exporter.lua tries it first.
+            $pyw = & $py.Path -c "import os, sys; print(os.path.join(os.path.dirname(sys.executable), 'pythonw.exe'))" 2>$null
+            if ($LASTEXITCODE -eq 0 -and $pyw -and (Test-Path "$pyw")) {
+                # UTF-8 without a BOM: a user name can have any letter, and
+                # mpv reads paths as UTF-8.
+                [IO.File]::WriteAllText((Join-Path $InstallDir "ghost_rpc_python.txt"), "$pyw")
+            }
         } else {
             Say "No Rich Presence until Python is installed: python.org, with 'Add" "Yellow"
             Say "Python to PATH' ticked, then run ghost_rpc.bat once." "Yellow"

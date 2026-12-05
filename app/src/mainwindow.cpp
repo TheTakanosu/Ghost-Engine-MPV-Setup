@@ -10491,8 +10491,24 @@ void MainWindow::applyEqualizer(int band)
 
 void MainWindow::importSpotify()
 {
-    SpotifyImportDialog dialog(this);
-    dialog.onImported = [this](const QString &name, const QVector<spotify::Track> &tracks) {
+    // A window of its own, not one that holds the app: a long list of
+    // track links takes a while, and songs and playlists stay at hand
+    // meanwhile (Batin, 2026-12-05). One at a time: asked again, it comes
+    // to the front.
+    if (m_spotifyImport) {
+        m_spotifyImport->show();
+        m_spotifyImport->raise();
+        m_spotifyImport->activateWindow();
+        return;
+    }
+    auto *dialog = new SpotifyImportDialog(this);
+    m_spotifyImport = dialog;
+    dialog->setWindowModality(Qt::NonModal);
+    connect(dialog, &QDialog::finished, dialog, &QObject::deleteLater);
+    dialog->onHiddenWhileReading = [this] {
+        toast(QStringLiteral("Still importing from Spotify: it opens again when it's done"));
+    };
+    dialog->onImported = [this](const QString &name, const QVector<spotify::Track> &tracks) {
         // As the bot writes a Spotify list: each song a YouTube search,
         // found when it plays (songmatch picks the right upload).
         const QString path = m_library.createPlaylist(name);
@@ -10511,5 +10527,5 @@ void MainWindow::importSpotify()
         toast(QStringLiteral("Imported %1 songs: %2").arg(tracks.size()).arg(name));
         reopenAfter(path);
     };
-    dialog.exec();
+    dialog->show();
 }
