@@ -40,6 +40,7 @@ qt_add_executable(GhostEngine WIN32
     src/shortcuts.h src/shortcuts.cpp
     src/profile.h src/profile.cpp
     src/wrapped.h src/wrapped.cpp
+    src/lyriccard.h src/lyriccard.cpp
     src/updates.h src/updates.cpp
     src/traymenu.h src/traymenu.cpp
     src/island.h src/island.cpp

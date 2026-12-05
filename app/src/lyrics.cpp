@@ -218,13 +218,16 @@ LyricsView::LyricsView(QWidget *parent) : QWidget(parent)
     // Out of the app: the words to the clipboard or to a file.
     m_copy = new QPushButton("Copy lyrics", this);
     m_save = new QPushButton("Save as...", this);
-    for (QPushButton *b : {m_copy, m_save}) {
+    // A few lines as a picture to share (lyriccard.h).
+    m_share = new QPushButton("Share as picture", this);
+    for (QPushButton *b : {m_copy, m_save, m_share}) {
         b->setObjectName("chip");
         b->setCursor(Qt::PointingHandCursor);
         b->hide();
     }
     connect(m_copy, &QPushButton::clicked, this, &LyricsView::copyLyrics);
     connect(m_save, &QPushButton::clicked, this, &LyricsView::saveLyrics);
+    connect(m_share, &QPushButton::clicked, this, &LyricsView::shareLines);
     // Scrolled away to read ahead or back: the page stays there until this
     // brings it back to the line being sung.
     m_sync = new QPushButton("Sync lyrics", this);
@@ -262,6 +265,7 @@ void LyricsView::setSearching(const QString &title)
     m_genius->hide();
     m_copy->hide();
     m_save->hide();
+    m_share->hide();
     m_sync->hide();
     m_selFrom = m_selTo = -1;
     m_scroll = m_targetScroll = 0;
@@ -276,6 +280,7 @@ void LyricsView::setLyrics(const Lyrics &lyrics, const QString &title)
     m_genius->setVisible(!lyrics.found && !m_searchText.isEmpty());
     m_copy->setVisible(lyrics.found);
     m_save->setVisible(lyrics.found);
+    m_share->setVisible(lyrics.found && onShareLines);
     m_selFrom = m_selTo = -1;
     resizeEvent(nullptr);
     m_scroll = m_targetScroll = 0;
@@ -298,6 +303,8 @@ void LyricsView::resizeEvent(QResizeEvent *)
     m_copy->adjustSize();
     m_save->move(width() - m_save->width() - 24, height() - m_save->height() - 18);
     m_copy->move(m_save->x() - m_copy->width() - 8, m_save->y());
+    m_share->adjustSize();
+    m_share->move(m_copy->x() - m_share->width() - 8, m_save->y());
     m_sync->adjustSize();
     m_sync->move((width() - m_sync->width()) / 2, m_save->y());
 }
@@ -500,6 +507,24 @@ QString LyricsView::selectedText() const
     return all.mid(qMin(m_selFrom, m_selTo), qAbs(m_selTo - m_selFrom) + 1).join('\n');
 }
 
+void LyricsView::shareLines()
+{
+    if (!onShareLines)
+        return;
+    // The lines selected, or else the one being sung and the next two
+    // that have words (the start, before anything is sung).
+    const QStringList all = lineTexts();
+    QStringList lines;
+    if (m_selFrom >= 0) {
+        lines = all.mid(qMin(m_selFrom, m_selTo), qAbs(m_selTo - m_selFrom) + 1);
+    } else {
+        for (int i = qMax(0, currentLine()); i < all.size() && lines.size() < 3; ++i)
+            if (!all[i].trimmed().isEmpty() && all[i].trimmed() != QString(QChar(0x266A)))
+                lines << all[i].trimmed();
+    }
+    onShareLines(lines.join(QChar(10)).trimmed());
+}
+
 void LyricsView::copyLyrics()
 {
     QGuiApplication::clipboard()->setText(selectedText());
@@ -579,6 +604,10 @@ void LyricsView::contextMenuEvent(QContextMenuEvent *event)
                                       this, [this] { onPutOnProfile(selectedText()); });
         put->setEnabled(lines <= 4);
     }
+    if (onShareLines)
+        menu.addAction(m_selFrom >= 0 ? QStringLiteral("Share these lines as a picture...")
+                                      : QStringLiteral("Share as a picture..."),
+                       this, &LyricsView::shareLines);
     menu.addAction("Save lyrics as...", this, &LyricsView::saveLyrics);
     menu.exec(event->globalPos());
 }

@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "lyriccard.h"
 #include <QHostInfo>
 #include "wrapped.h"
 
@@ -926,6 +927,16 @@ MainWindow::MainWindow()
     auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), this);
     connect(escape, &QShortcut::activated, this, [this] { if (m_videoFull) setVideoFullScreen(false); });
     m_lyricsView->onSeek = [this](double seconds) { m_mpv.command({"seek", seconds, "absolute"}); };
+    // A few lines as a picture to share (Batin, 2026-12-05).
+    m_lyricsView->onShareLines = [this](const QString &lines) {
+        const auto [artist, track] = playingSong();
+        QString id = youtube::videoId(m_mpv.property("user-data/ghost/source").toString());
+        if (id.isEmpty())
+            id = idForTarget(playingTarget());
+        LyricCardDialog dialog(lines, track.isEmpty() ? m_mpv.property("media-title").toString() : track, artist,
+                               m_covers.get(id, ThumbnailCache::Size::Hero), this);
+        dialog.exec();
+    };
     m_lyricsView->onPutOnProfile = [this](const QString &lines) {
         const auto [artist, track] = playingSong();
         const QString target = playingTarget();

@@ -60,6 +60,9 @@ public:
     std::function<void(double seconds)> onSeek;
     // The selected lines, for the profile with the song they are from.
     std::function<void(const QString &lines)> onPutOnProfile;
+    // The selected lines (or the ones being sung), as a picture to share.
+    std::function<void(const QString &lines)> onShareLines;
+    void shareLines();
     // Shown when nothing is found: a search for the song on Genius, in the
     // browser (Genius lets no app take its lyrics).
     void setSearchText(const QString &text);
@@ -98,6 +101,7 @@ private:
     class QPushButton *m_genius;
     class QPushButton *m_copy;
     class QPushButton *m_save;
+    class QPushButton *m_share;
     int m_selFrom = -1, m_selTo = -1;   // selected lines, either order
     int m_pressLine = -1;
     QPointF m_pressAt;
