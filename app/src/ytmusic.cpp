@@ -249,7 +249,28 @@ QString windowsRegion()
     return {};
 }
 
-Client::Client(QObject *parent) : QObject(parent) {}
+Client::Client(QObject *parent) : QObject(parent)
+{
+    connect(&m_probe, &QTimer::timeout, this, [this] {
+        if (++m_probes == 12)
+            m_probe.setInterval(20000);
+        if (m_probes > 100) {
+            m_probe.stop();
+            return;
+        }
+        QNetworkRequest request(QUrl(QStringLiteral("https://www.youtube.com/generate_204")));
+        request.setHeader(QNetworkRequest::UserAgentHeader, "Mozilla/5.0");
+        request.setTransferTimeout(4000);
+        QNetworkReply *reply = m_net.get(request);
+        connect(reply, &QNetworkReply::finished, this, [this, reply] {
+            reply->deleteLater();
+            if (reply->error() == QNetworkReply::NoError && m_unreachable) {
+                m_net.clearConnectionCache();
+                setUnreachable(false);
+            }
+        });
+    });
+}
 
 void Client::post(const QString &endpoint, const QJsonObject &body, std::function<void(const QJsonObject &)> done,
                   bool youtube, int attempt)
@@ -293,7 +314,7 @@ void Client::post(const QString &endpoint, const QJsonObject &body, std::functio
                               .toUtf8());
         }
         if (reply->error() == QNetworkReply::NoError) {
-            m_unreachable = false;
+            setUnreachable(false);
             done(answer);
             return;
         }
@@ -315,9 +336,28 @@ void Client::post(const QString &endpoint, const QJsonObject &body, std::functio
             });
             return;
         }
-        m_unreachable = status == 0;
+        setUnreachable(status == 0);
         done(QJsonObject());
     });
+}
+
+void Client::setUnreachable(bool off)
+{
+    const bool was = m_unreachable;
+    m_unreachable = off;
+    if (!off) {
+        m_probe.stop();
+        if (was)
+            emit online();
+        return;
+    }
+    if (m_probe.isActive())
+        return;
+    // Every 5 s for the first minute, then every 20 s; after half an hour
+    // it is left to a click on "try again".
+    m_probes = 0;
+    m_probe.setInterval(5000);
+    m_probe.start();
 }
 
 void Client::searchYouTube(const QString &query, const QString &next,
@@ -551,13 +591,16 @@ void Client::channelFeed(const QString &channelId, std::function<void(QVector<It
     request.setHeader(QNetworkRequest::UserAgentHeader, "Mozilla/5.0");
     request.setTransferTimeout(15000);
     QNetworkReply *reply = m_net.get(request);
-    connect(reply, &QNetworkReply::finished, this, [reply, channelId, done] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, channelId, done] {
         reply->deleteLater();
         QVector<Item> items;
         if (reply->error() != QNetworkReply::NoError) {
+            if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 0)
+                setUnreachable(true);
             done(items);
             return;
         }
+        setUnreachable(false);
         QXmlStreamReader xml(reply->readAll());
         Item item;
         bool inEntry = false, inAuthor = false;

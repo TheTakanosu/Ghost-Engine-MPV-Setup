@@ -465,7 +465,30 @@ SearchPage::SearchPage(ThumbnailCache &covers, QWidget *parent) : QWidget(parent
     m_homeStatus->setObjectName("heroInfo");
     m_homeStatus->setWordWrap(true);
     m_homeStatus->setContentsMargins(8, 0, 0, 0);
+    connect(m_homeStatus, &QLabel::linkActivated, this, [this] {
+        m_homeStatus->hide();
+        if (!refreshHome())
+            fillHome(true);
+    });
     homeColumn->addWidget(m_homeStatus);
+    // Back online after the Windows start (or a dropped tunnel): what came
+    // to nothing is asked for again, the home and a search alike.
+    connect(&m_client, &ytmusic::Client::online, this, [this] {
+        if (m_home.isEmpty() && m_homeSerial > 0 && !m_homeFixed) {
+            m_homeStatus->hide();
+            if (!m_homeChannelId.isEmpty())
+                showChannel(m_homeChannelId, m_homeChannelName);
+            else
+                fillHome(true);
+        }
+        const bool nothing = m_songs.isEmpty() && m_videos.isEmpty() && m_playlists.isEmpty() && m_ytVideos.isEmpty() &&
+                             m_artists.isEmpty() && m_albums.isEmpty();
+        if (nothing && !m_query.isEmpty() && m_status->isVisible()) {
+            const QString query = m_query;
+            m_query.clear();
+            setQuery(query);
+        }
+    });
     m_homeGrid = new QListWidget;
     m_homeGrid->setObjectName("songs");
     m_homeGrid->setMouseTracking(true);
@@ -1234,7 +1257,16 @@ void SearchPage::homeMore()
         if (serial != m_homeSerial)
             return false;
         m_homeLoading = false;
-        return appendHome(items) > 0;
+        const bool added = appendHome(items) > 0;
+        // Nothing at all because nothing answered: said, and filled in by
+        // itself once the network is back (ytmusic::Client::online).
+        if (m_home.isEmpty() && m_client.unreachable()) {
+            m_homeStatus->setText(QStringLiteral("Can't reach YouTube right now. This page fills in by itself when the "
+                                                 "connection is back, or <a href=\"retry\" style=\"color: %1;\">try again</a>.")
+                                      .arg(theme::accentText().name()));
+            m_homeStatus->show();
+        }
+        return added;
     };
 
     // A channel's page: its Videos tab, page after page.

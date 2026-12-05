@@ -5998,6 +5998,19 @@ void MainWindow::setFollowing(const QString &channelId, const QString &name, boo
 
 void MainWindow::showFollowing(const QString &onlyChannel)
 {
+    static bool tied = false;
+    if (!tied) {
+        tied = true;
+        // Following found the network out of reach (Windows had just
+        // started): asked again once it answers, if it is still on screen.
+        connect(&m_ytClient, &ytmusic::Client::online, this, [this] {
+            if (!m_followWaiting || m_pages->currentWidget() != m_searchPage)
+                return;
+            const QString channel = *m_followWaiting;
+            m_followWaiting.reset();
+            showFollowing(channel);
+        });
+    }
     showYouTube();
     if (onlyChannel.isEmpty())
         markYouTubeMenu(2);
@@ -6023,10 +6036,17 @@ void MainWindow::showFollowing(const QString &onlyChannel)
     auto waiting = std::make_shared<int>(channels.size());
     // Each channel's own Videos tab (lengths, pictures, no Shorts); its
     // public feed if that fails. Its ages ("3 days ago") give the order.
-    const auto finish = [this, serial, all, waiting, title] {
+    m_followWaiting.reset();
+    const auto finish = [this, serial, all, waiting, title, onlyChannel] {
         if (serial != m_followSerial || --*waiting > 0)
             return;
         std::stable_sort(all->begin(), all->end(), [](const ytmusic::Item &a, const ytmusic::Item &b) { return a.published > b.published; });
+        if (all->isEmpty() && m_ytClient.unreachable()) {
+            m_followWaiting = onlyChannel;
+            m_searchPage->showVideos(title + QStringLiteral(": can't reach YouTube right now. This fills in by itself "
+                                                            "when the connection is back."), {});
+            return;
+        }
         m_searchPage->showVideos(title, *all);
     };
     for (const auto &[id, name] : channels) {
@@ -6542,6 +6562,7 @@ void MainWindow::setYouTubeLayout(bool youtube, bool animate, const std::functio
 
 void MainWindow::markYouTubeMenu(int nav, int list, const QString &channel)
 {
+    m_followWaiting.reset();   // another page now: Following is not brought back over it
     m_ytMark = nav;
     for (int i = 0; i < m_ytNav.size(); ++i)
         m_ytNav[i]->setChecked(i == nav);

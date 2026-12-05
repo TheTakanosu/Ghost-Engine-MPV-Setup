@@ -2,6 +2,7 @@
 
 #include <QJsonObject>
 #include <QNetworkAccessManager>
+#include <QTimer>
 #include <QObject>
 #include <QPair>
 #include <QString>
@@ -155,7 +156,18 @@ public:
     // (no name lookup, no connection), not because YouTube said no.
     bool unreachable() const { return m_unreachable; }
 
+signals:
+    // The network answers again after a request found it out of reach
+    // (Windows just started and the app with it, a tunnel coming up): what
+    // came to nothing can be asked for again.
+    void online();
+
 private:
+    // Out of reach: YouTube is looked for every few seconds (an empty
+    // answer, generate_204) until it answers, then online().
+    void setUnreachable(bool off);
+    QTimer m_probe;
+    int m_probes = 0;
     void post(const QString &endpoint, const QJsonObject &body, std::function<void(const QJsonObject &)> done,
               bool youtube = false, int attempt = 0);
     void morePages(PlaylistPage page, const QString &token, int pages, std::function<void(PlaylistPage)> done);

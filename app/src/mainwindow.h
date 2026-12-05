@@ -266,6 +266,7 @@ private:
     void showFollowing(const QString &onlyChannel = QString());
     void updateFollowButton();
     int m_followSerial = 0;
+    std::optional<QString> m_followWaiting;   // Following came empty for want of a network: shown again when it is back
     QString m_panelChannelId;        // the playing video's channel, for Follow
     QString m_panelChannelName;
     QString m_videoChannelId;        // the video page's channel, from its description
