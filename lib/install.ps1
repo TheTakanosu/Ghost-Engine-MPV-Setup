@@ -45,7 +45,6 @@ $YTDLP_RELEASE = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
 $APP_RELEASES  = "https://api.github.com/repos/TheTakanosu/Ghost-Engine-MPV-Setup/releases?per_page=20"
 $NODE_INDEX    = "https://nodejs.org/dist/index.json"
 $DISCORD       = "https://discord.gg/w6cR8JU3qP"
-$BOT_INVITE    = "https://discord.com/oauth2/authorize?client_id=1530546215303909518&permissions=117760&scope=bot"
 
 function Say([string]$Text, [string]$Colour = "Gray") { Write-Host "  $Text" -ForegroundColor $Colour }
 function Step([string]$Text) { Write-Host ""; Write-Host "  $Text" -ForegroundColor Cyan }
@@ -527,16 +526,14 @@ Write-Host "   Done - $InstallDir  ($size MB)" -ForegroundColor Green
 Write-Host "  ==============================================" -ForegroundColor Green
 Write-Host ""
 if (Test-Path (Join-Path $InstallDir "GhostEngine.exe")) {
-    Say "Open Ghost Engine from the Start menu. Playlists the bot gives you"
-    Say "(.m3u files) go into its library when you open them with it."
+    Say "Open Ghost Engine from the Start menu: import your playlists from"
+    Say "Spotify, or search for a song and start a list of your own."
 } else {
     Say "Drag a .m3u onto mpv.exe, or double-click one if you registered the"
     Say "file types. An audio export switches itself to audio-only and opens a"
     Say "window you can seek and change the volume in."
 }
 Write-Host ""
-Say "Add the bot to your server:" "Cyan"
-Say "  $BOT_INVITE" "White"
 Say "Questions, or something broke:" "Cyan"
 Say "  $DISCORD" "White"
 Write-Host ""

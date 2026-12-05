@@ -103,9 +103,6 @@ namespace {
 constexpr int kTile = 168;          // cover size on the Home shelves
 constexpr int kShelfCount = 8;      // tiles on each Home shelf
 constexpr int kMinutesPerSong = 3;  // for the "hours of music" estimate
-// The README's link for adding the bot to a server.
-constexpr const char *kBotInvite =
-    "https://discord.com/oauth2/authorize?client_id=1530546215303909518&permissions=117760&scope=bot";
 constexpr int kTopBar = 50;         // height of the draggable strip: 8 px under the search box
 constexpr int kCompactWidth = 84;   // the library panel, covers only
 // These at the zoom: at 100% they held the zoomed title and cover, and at
@@ -3024,27 +3021,28 @@ QWidget *MainWindow::buildHome()
     m_recentPlayedTitle = sectionTitle("Jump back in");
 
     // A first start shows zeros and empty shelves, and nothing says where a
-    // list comes from: the bot on Discord, whose .m3u lands in Downloads,
-    // which the library already watches.
+    // list comes from. The app makes them itself now (the Discord bot is
+    // retired, Batın 2026-12-05): from Spotify, or song by song from the
+    // search. A .m3u is still opened, for the bot's old lists.
     m_welcome = new QWidget;
     m_welcome->setObjectName("welcome");
     m_welcome->setAttribute(Qt::WA_StyledBackground);
-    auto *welcomeTitle = new QLabel("Your library is empty");
+    auto *welcomeTitle = new QLabel("Begin your adventure");
     welcomeTitle->setObjectName("welcomeTitle");
     auto *welcomeText = new QLabel(
-        "Playlists come from the Ghost Engine bot on Discord. Add it to a server, find songs with "
-        "<b>!s</b>, queue them with <b>!add</b>, then <b>!export</b>.<br>"
-        "The .m3u you download shows up here by itself.");
+        "Bring your playlists over from Spotify, or search for a song and start a list of your own.");
     welcomeText->setObjectName("welcomeText");
     welcomeText->setWordWrap(true);
-    auto *addBot = new QPushButton("Add the bot to Discord");
-    addBot->setObjectName("welcomeAction");
-    addBot->setCursor(Qt::PointingHandCursor);
-    connect(addBot, &QPushButton::clicked, this, [] {
-        QDesktopServices::openUrl(QUrl(QString::fromLatin1(kBotInvite)));
-    });
+    auto *fromSpotify = new QPushButton("Import from Spotify");
+    fromSpotify->setObjectName("welcomeAction");
+    fromSpotify->setCursor(Qt::PointingHandCursor);
+    connect(fromSpotify, &QPushButton::clicked, this, &MainWindow::importSpotify);
+    auto *search = new QPushButton("Search");
+    search->setObjectName("videoAction");
+    search->setCursor(Qt::PointingHandCursor);
+    connect(search, &QPushButton::clicked, this, &MainWindow::openSearch);
     auto *openFile = new QPushButton("Open a .m3u");
-    openFile->setObjectName("videoAction");
+    openFile->setObjectName("welcomeLink");
     openFile->setCursor(Qt::PointingHandCursor);
     connect(openFile, &QPushButton::clicked, this, [this] {
         const QStringList files = QFileDialog::getOpenFileNames(this, "Open a playlist",
@@ -3054,9 +3052,10 @@ QWidget *MainWindow::buildHome()
     });
     auto *buttons = new QHBoxLayout;
     buttons->setSpacing(10);
-    buttons->addWidget(addBot);
-    buttons->addWidget(openFile);
+    buttons->addWidget(fromSpotify);
+    buttons->addWidget(search);
     buttons->addStretch();
+    buttons->addWidget(openFile);
     auto *welcomeBox = new QVBoxLayout(m_welcome);
     welcomeBox->setContentsMargins(22, 18, 22, 18);
     welcomeBox->setSpacing(8);

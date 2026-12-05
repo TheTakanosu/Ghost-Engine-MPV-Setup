@@ -558,6 +558,8 @@ void apply(QApplication &app)
         QPushButton#welcomeAction { background: @accent; border: none; border-radius: 17px; padding: 0 18px;
                                     min-height: 34px; max-height: 34px; color: @onAccent; font-weight: 600; }
         QPushButton#welcomeAction:hover { background: @accentHover; }
+        QPushButton#welcomeLink { background: transparent; border: none; color: @muted; font-size: 9pt; padding: 0 4px; }
+        QPushButton#welcomeLink:hover { color: @textBright; text-decoration: underline; }
         QWidget#nowPlaying { background: @base; }
         QLabel#npTitle { font-size: 11pt; font-weight: 600; }
         QLabel#npSubtitle, QLabel#npTime { color: @muted; font-size: 9pt; }

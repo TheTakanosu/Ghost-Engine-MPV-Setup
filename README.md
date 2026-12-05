@@ -2,16 +2,14 @@
 
 [![tests](https://github.com/TheTakanosu/Ghost-Engine-MPV-Setup/actions/workflows/ci.yml/badge.svg)](https://github.com/TheTakanosu/Ghost-Engine-MPV-Setup/actions/workflows/ci.yml)
 
-A music and video player for Windows that plays your YouTube playlists from
-Discord: a library, synced lyrics and videos in one window, with no ads and a
-fraction of the memory a browser tab or Spotify takes.
+A music and video player for Windows that plays YouTube: your playlists in a
+library, synced lyrics and videos in one window, with no ads and a fraction of
+the memory a browser tab or Spotify takes.
 
 ![The Ghost Engine app: a playlist with the now playing view beside it](docs/screenshots/playlist.png)
 
-- **Your playlists, as a library.** The
-  [Takanosu YT-Indexer](https://github.com/TheTakanosu/Takanosu-YT-Indexer) bot
-  turns a search, a YouTube list or a Spotify playlist into a `.m3u`; open it
-  and it joins your library, with covers, folders, sorting and search.
+- **Your playlists, as a library.** Import them from Spotify, or search and
+  build your own; covers, folders, sorting and search.
 - **Synced lyrics**, line by line as the song plays, and a preview beside it.
 - **Videos inside the app**, a mini player in the corner, or the song's video
   right where its cover was.
@@ -187,10 +185,8 @@ once more. Turn the checks off with `GHOST_NO_UPDATE_CHECK=1`, or by deleting
 
 ## Using the app
 
-Open **Ghost Engine** from the Start menu. A `.m3u` the bot gives you joins the
-library when you open it with the app; it is moved
-out of Downloads into `Music\Ghost Engine`, where your lists live as plain
-files.
+Open **Ghost Engine** from the Start menu. Your lists live as plain `.m3u`
+files in `Music\Ghost Engine`; a `.m3u` you open with the app joins them.
 
 - **Double-click** a list or a song to play it. The bar at the bottom has
   shuffle, repeat (list or song), the volume and a seek bar you can click
@@ -211,15 +207,12 @@ files.
 
 ### Getting playlists
 
-Add the bot to your Discord server:
-
-```
-https://discord.com/oauth2/authorize?client_id=1530546215303909518&permissions=117760&scope=bot
-```
-
-Then `!s <search>` to find things, `!add <num>` to queue them, and `!export` or
-`!exportmp3` for the `.m3u`. A YouTube or Spotify playlist link works too.
-`!commands` lists the rest.
+- **Import from Spotify** (the library's + menu, or the welcome card on Home):
+  paste a playlist link; each track is matched to its song on YouTube.
+- **Search** at the top finds songs and videos on YouTube; add them to a list
+  of your own from their menu.
+- **A `.m3u`**, such as the lists the old Discord bot exported, joins the
+  library when you open it with the app.
 
 ## Legal
 
@@ -250,7 +243,7 @@ Useful keys once it is playing: <kbd>Space</kbd> pause, <kbd>&larr;</kbd>
 
 ### Spotify imports play the song, not a live version
 
-A Spotify playlist has no YouTube ids, so the bot writes each track as a search
+A Spotify playlist has no YouTube ids, so each track is written as a search
 and, left alone, whatever YouTube ranks first would play — now and then a live
 set, a slowed + reverb edit or a cover. `scripts/songmatch.lua` picks instead:
 audio lists ask YouTube Music for songs first, and a result is used only when its
