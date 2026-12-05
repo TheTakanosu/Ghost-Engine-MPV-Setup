@@ -6144,7 +6144,13 @@ void MainWindow::showFollowing(const QString &onlyChannel)
                                  {});
         return;
     }
-    m_searchPage->showVideos(title + QStringLiteral(": loading..."), {});
+    // The import link from the start, not only once every channel's videos
+    // have come (Batin, 2026-12-06: it showed up late, after the videos).
+    const QString importLink = onlyChannel.isEmpty()
+        ? QStringLiteral("  \u00b7  <a href=\"import-subscriptions\" style=\"color: %1;\">Import your YouTube subscriptions</a>")
+              .arg(theme::accentText().name())
+        : QString();
+    m_searchPage->showVideos(title + QStringLiteral(": loading...") + importLink, {});
     // Every channel's feed, then all of them together, newest first.
     const int serial = ++m_followSerial;
     auto all = std::make_shared<QVector<ytmusic::Item>>();
