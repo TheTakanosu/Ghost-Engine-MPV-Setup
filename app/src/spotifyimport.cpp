@@ -23,7 +23,12 @@ namespace spotify {
 
 namespace {
 constexpr int kParallel = 4;      // measured: 170 track pages in 24 s, no 429
-constexpr int kAttempts = 4;
+constexpr int kAttempts = 5;
+// Songs not read after their attempts are asked again at the end, one at a
+// time and after a pause, up to this many more times: a friend of Batin's
+// got 659 of 995 (2026-12-05) while all 995 read here, so his line or
+// Spotify turned some away for a while, and the first pass gave up on them.
+constexpr int kExtraPasses = 3;
 
 const QString kPrivate = QStringLiteral(
     "This playlist is private. In Spotify, open it, press Ctrl+A then Ctrl+C, and paste here.");
@@ -101,9 +106,12 @@ void Importer::start(const Request &request)
     ++m_serial;
     m_request = request;
     m_tracks.clear();
-    m_next = m_running = m_done = 0;
+    m_next = m_running = m_read = m_pass = 0;
+    m_queue.clear();
     if (request.kind == Request::Tracks) {
         m_tracks.resize(request.trackIds.size());
+        for (int i = 0; i < m_tracks.size(); ++i)
+            m_queue << i;
         emit progress(0, int(m_tracks.size()));
         pump();
     } else {
@@ -154,21 +162,36 @@ void Importer::fetchList()
 
 void Importer::pump()
 {
-    while (m_running < kParallel && m_next < m_tracks.size()) {
+    const int parallel = m_pass == 0 ? kParallel : 1;
+    while (m_running < parallel && m_next < m_queue.size()) {
         ++m_running;
-        fetchTrack(m_next++, 0);
+        fetchTrack(m_queue[m_next++], 0);
     }
-    if (m_running == 0 && m_done >= m_tracks.size()) {
-        QVector<Track> read;
-        int unread = 0;
-        for (const Track &t : m_tracks) {
-            if (t.title.isEmpty())
-                ++unread;
-            else
-                read << t;
-        }
-        emit finished({}, read, unread, read.isEmpty() ? QStringLiteral("None of those songs could be read.") : QString());
+    if (m_running != 0 || m_next < m_queue.size())
+        return;
+    QVector<int> unread;
+    for (int i = 0; i < m_tracks.size(); ++i)
+        if (m_tracks[i].title.isEmpty())
+            unread << i;
+    if (!unread.isEmpty() && m_pass < kExtraPasses) {
+        // Another round for those, slower: one at a time, after a pause
+        // that grows each round.
+        ++m_pass;
+        m_queue = unread;
+        m_next = 0;
+        emit retrying(int(unread.size()), m_pass);
+        const int serial = m_serial;
+        QTimer::singleShot(5000 * m_pass, this, [this, serial] {
+            if (serial == m_serial)
+                pump();
+        });
+        return;
     }
+    QVector<Track> read;
+    for (const Track &t : m_tracks)
+        if (!t.title.isEmpty())
+            read << t;
+    emit finished({}, read, int(unread.size()), read.isEmpty() ? QStringLiteral("None of those songs could be read.") : QString());
 }
 
 void Importer::fetchTrack(int index, int attempt)
@@ -183,7 +206,7 @@ void Importer::fetchTrack(int index, int attempt)
         // Too many at once (429), or the server or the line hiccuped: back
         // off and try again, longer each time (Retry-After when given).
         if ((status == 429 || status >= 500 || status == 0) && attempt + 1 < kAttempts) {
-            int wait = 1500 * (1 << attempt);
+            int wait = qMin(1500 * (1 << attempt), 20000);
             const int after = reply->rawHeader("Retry-After").toInt();
             if (after > 0)
                 wait = qMin(after, 30) * 1000;
@@ -198,11 +221,12 @@ void Importer::fetchTrack(int index, int attempt)
         for (const QJsonValue &a : entity.value("artists").toArray())
             artists << clean(a.toObject().value("name").toString());
         const QString title = clean(entity.value("name").toString());
-        if (!title.isEmpty())
+        if (!title.isEmpty() && m_tracks[index].title.isEmpty()) {
             m_tracks[index] = Track{artists.join(QStringLiteral(", ")), title};
+            ++m_read;
+        }
         --m_running;
-        ++m_done;
-        emit progress(m_done, int(m_tracks.size()));
+        emit progress(m_read, int(m_tracks.size()));
         pump();
     });
 }
@@ -243,9 +267,15 @@ SpotifyImportDialog::SpotifyImportDialog(QWidget *parent) : QDialog(parent)
     connect(&m_importer, &spotify::Importer::progress, this, [this](int done, int total) {
         m_bar->setRange(0, qMax(1, total));
         m_bar->setValue(done);
-        m_status->setText(QStringLiteral("%1 / %2   You can keep using Ghost Engine; closing this window keeps the import going.")
+        m_status->setText(QStringLiteral("%1 / %2   %3")
                               .arg(done)
-                              .arg(total));
+                              .arg(total)
+                              .arg(m_retryNote.isEmpty() ? QStringLiteral("You can keep using Ghost Engine; closing this window keeps the import going.")
+                                                         : m_retryNote));
+    });
+    connect(&m_importer, &spotify::Importer::retrying, this, [this](int left, int round) {
+        m_retryNote = QStringLiteral("Spotify held back %1 songs: asking again, more slowly (round %2 of 3).").arg(left).arg(round);
+        m_status->setText(m_retryNote);
     });
     connect(&m_importer, &spotify::Importer::finished, this,
             [this](QString name, const QVector<spotify::Track> &tracks, int unread, const QString &error) {
@@ -291,6 +321,7 @@ void SpotifyImportDialog::begin()
     m_import->setEnabled(false);
     m_text->setEnabled(false);
     m_reading = true;
+    m_retryNote.clear();
     m_bar->show();
     m_bar->setRange(0, 0);
     m_status->setText(request.kind == spotify::Request::Tracks ? QStringLiteral("0 / %1").arg(request.trackIds.size())

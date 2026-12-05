@@ -786,16 +786,44 @@ void Client::findArtist(const QString &name, std::function<void(QString)> done)
             const Item item = fromListItem(row, Kind::Artist);
             if (!item.id.startsWith(QLatin1String("UC")))
                 continue;
-            if (item.title.compare(name, Qt::CaseInsensitive) == 0) {
-                done(item.id);
-                return;
-            }
             const QString got = plain(item.title);
             if (closeId.isEmpty() && !got.isEmpty() && !wanted.isEmpty() && (got.contains(wanted) || wanted.contains(got)))
                 closeId = item.id;
         }
-        done(closeId);
+        const QString exact = biggestArtistNamed(answer, name);
+        done(exact.isEmpty() ? closeId : exact);
     });
+}
+
+QString artistSearchParams()
+{
+    return filterFor(Kind::Artist);
+}
+
+QString biggestArtistNamed(const QJsonObject &answer, const QString &name)
+{
+    // "683K monthly audience", "5.66M monthly audience", "11 subscribers".
+    static const QRegularExpression count(QStringLiteral(R"(([\d.,]+)\s*([KMB]?)\s+(?:monthly audience|subscribers|monthly listeners))"),
+                                          QRegularExpression::CaseInsensitiveOption);
+    QString best;
+    double most = -1;
+    for (const QJsonObject &row : all(answer, "musicResponsiveListItemRenderer")) {
+        const Item item = fromListItem(row, Kind::Artist);
+        if (!item.id.startsWith(QLatin1String("UC")) || item.title.trimmed().compare(name.trimmed(), Qt::CaseInsensitive) != 0)
+            continue;
+        double size = 0;
+        const auto m = count.match(QString::fromUtf8(QJsonDocument(row).toJson(QJsonDocument::Compact)));
+        if (m.hasMatch()) {
+            size = QString(m.captured(1)).remove(',').toDouble();
+            const QString unit = m.captured(2).toUpper();
+            size *= unit == QLatin1String("K") ? 1e3 : unit == QLatin1String("M") ? 1e6 : unit == QLatin1String("B") ? 1e9 : 1;
+        }
+        if (size > most) {
+            most = size;
+            best = item.id;
+        }
+    }
+    return best;
 }
 
 } // namespace ytmusic

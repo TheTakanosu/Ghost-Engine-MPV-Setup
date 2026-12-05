@@ -1,5 +1,6 @@
 #include "elidedlabel.h"
 #include "nowplayingpanel.h"
+#include "ytmusic.h"
 #include "theme.h"
 
 #include <QFrame>
@@ -96,7 +97,16 @@ void ArtistLookup::fetch(const QString &name, const QString &channelId)
         const bool artist = type == QLatin1String("MUSIC_PAGE_TYPE_ARTIST") &&
                             keyFor(title.value("text").toString()) == keyFor(name);
         if (artist) {
-            fetchPage(key, browse.value("browseId").toString());
+            // The top card is one artist of that name, not always the one
+            // playing: "NO.1" put a stranger with 683K over the rapper with
+            // 5.66M (Batin, 2026-12-05). The Artists tab lists them all; the
+            // biggest of the name is taken, else the card's.
+            const QString cardId = browse.value("browseId").toString();
+            post("search", {{"query", name}, {"params", ytmusic::artistSearchParams()}},
+                 [this, key, name, cardId](const QJsonObject &artists) {
+                const QString biggest = ytmusic::biggestArtistNamed(artists, name);
+                fetchPage(key, biggest.isEmpty() ? cardId : biggest);
+            });
             return;
         }
         // A small artist's top card is often a song of theirs: its line

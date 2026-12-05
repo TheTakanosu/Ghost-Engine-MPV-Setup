@@ -162,4 +162,12 @@ private:
     int m_youtubeSerial = 0;
 };
 
+// Of the artists in a search answer whose name is `name` (case aside), the
+// one with the largest audience: names are not unique ("NO.1" is three
+// artists, and the first was a stranger with 683K while the rapper has
+// 5.66M; Batin, 2026-12-05). Empty when none has that name.
+QString biggestArtistNamed(const QJsonObject &answer, const QString &name);
+// The params of YouTube Music's Artists search tab.
+QString artistSearchParams();
+
 } // namespace ytmusic

@@ -568,6 +568,8 @@ const QList<QPair<QString, QStringList>> &allNotes()
         }},
         {QStringLiteral("1.7.2"), {
             "Import from Spotify is a window of its own: play songs and open playlists while it reads, or close it and it carries on, coming back when it's done.",
+            "Import from Spotify no longer drops songs Spotify held back for a moment: they are asked again at the end, more slowly, up to three more rounds.",
+            "Artists who share a name: the artist page and the card beside the song open the one you are listening to (the biggest of that name), not a stranger with an empty page.",
             "The mpv window for song lists is off again: since 1.3.3 it came on by itself from the app's second start. Turn it on in Settings > Player if you want it.",
             "Discord Rich Presence starts on its own after setup, with no need to run ghost_rpc.bat: it finds the Python that has what it needs, and installs that if it is missing.",
         }},
