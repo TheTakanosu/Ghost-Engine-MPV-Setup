@@ -73,6 +73,9 @@ public:
     // watched here last, newest first, and it goes on as it is scrolled.
     // Chips at the top: All, then the channels watched most.
     void showYouTubeHome();
+    // F5: the Home, a channel's page or a chip filled again from the top.
+    // False when none of them is shown.
+    bool refreshHome();
     // These videos in the home's grid under a title (the History), until a
     // chip or the home is picked again.
     void showVideos(const QString &title, const QVector<ytmusic::Item> &items);

@@ -29,6 +29,7 @@
 #include <QScreen>
 #include <QScrollBar>
 #include <QSlider>
+#include <QWidgetAction>
 #include <QStyle>
 #include <QStyledItemDelegate>
 #include <QTextBrowser>
@@ -57,7 +58,7 @@ constexpr int kTargetRole = Qt::UserRole + 40;
 constexpr int kNowRole = Qt::UserRole + 41;
 constexpr int kCollapsedLines = 3;       // of the description, before "...more"
 const int kHeights[] = {0, 2160, 1440, 1080, 720, 480, 360};
-const double kSpeeds[] = {0.5, 0.75, 1.0, 1.25, 1.5, 2.0};
+const double kSpeeds[] = {0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0};
 const QColor kGlyph(236, 236, 241);
 
 QString clock(double seconds)
@@ -1533,6 +1534,32 @@ QWidget *VideoPage::buildControls()
     m_speed = textButton(QStringLiteral("1x"), "Speed");
     connect(m_speed, &QPushButton::clicked, this, [this] {
         QMenu menu(this);
+        // Any speed up to 5x on a slider, applied as it moves; the usual
+        // ones below it (a friend of Batin's watches at 3.5x, 2026-12-05).
+        auto *row = new QWidget;
+        auto *rowBox = new QVBoxLayout(row);
+        rowBox->setContentsMargins(14, 8, 14, 6);
+        rowBox->setSpacing(4);
+        auto *value = new QLabel(QStringLiteral("%1x").arg(m_speedNow, 0, 'f', 2));
+        value->setAlignment(Qt::AlignCenter);
+        value->setStyleSheet(QStringLiteral("font-weight: 600;"));
+        auto *slider = new QSlider(Qt::Horizontal);
+        slider->setRange(5, 100);   // in 0.05x steps: 0.25x .. 5x
+        slider->setValue(qBound(5, qRound(m_speedNow * 20), 100));
+        slider->setMinimumWidth(200);
+        slider->setFocusPolicy(Qt::NoFocus);
+        rowBox->addWidget(value);
+        rowBox->addWidget(slider);
+        connect(slider, &QSlider::valueChanged, this, [this, value](int v) {
+            const double s = v / 20.0;
+            value->setText(QStringLiteral("%1x").arg(s, 0, 'f', 2));
+            if (onSpeed)
+                onSpeed(s);
+        });
+        auto *custom = new QWidgetAction(&menu);
+        custom->setDefaultWidget(row);
+        menu.addAction(custom);
+        menu.addSeparator();
         for (double s : kSpeeds) {
             QAction *a = menu.addAction(s == 1.0 ? QStringLiteral("Normal") : QStringLiteral("%1x").arg(s));
             a->setCheckable(true);
@@ -1937,7 +1964,7 @@ void VideoPage::setQualityCap(int height)
 void VideoPage::setSpeed(double speed)
 {
     m_speedNow = speed;
-    m_speed->setText(qFuzzyCompare(speed, 1.0) ? QStringLiteral("1x") : QStringLiteral("%1x").arg(speed));
+    m_speed->setText(qFuzzyCompare(speed, 1.0) ? QStringLiteral("1x") : QStringLiteral("%1x").arg(QString::number(speed, 'g', 3)));
 }
 
 void VideoPage::setVolume(int volume, bool muted)

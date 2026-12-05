@@ -1573,6 +1573,18 @@ MainWindow::MainWindow()
                 m_mpv.setProperty("keep-open", want);
             }
         }
+        // A speed is the video's it was set on: mpv kept it for whatever
+        // played next, so the next video, and a song started from the music
+        // side, came at 2x too (Batin, 2026-12-05). Each new file is at 1x.
+        if (name == "path") {
+            const QString path = m_mpv.property("path").toString();
+            if (!path.isEmpty() && path != m_speedPath) {
+                m_speedPath = path;
+                const QVariant speed = m_mpv.property("speed");
+                if (speed.isValid() && !qFuzzyCompare(speed.toDouble(), 1.0))
+                    m_mpv.setProperty("speed", 1.0);
+            }
+        }
         if (name == "path" && m_playNextUnpaused && !m_mpv.property("path").toString().isEmpty()) {
             m_playNextUnpaused = false;
             m_mpv.setProperty("pause", false);
@@ -1812,6 +1824,12 @@ MainWindow::MainWindow()
         connect(shortcut, &QShortcut::activated, this, [this, step] { changeZoom(step); });
     }
     connect(new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_0), this), &QShortcut::activated, this, [this] { changeZoom(0); });
+    // F5 fills the YouTube Home (or the channel or chip shown) again, as in
+    // a browser (Batin, 2026-12-05); on the music side, the library.
+    connect(new QShortcut(QKeySequence(Qt::Key_F5), this), &QShortcut::activated, this, [this] {
+        if (!m_searchPage->refreshHome())
+            rescan();
+    });
     const qreal savedZoom = QSettings().value("window/zoom", 1.0).toReal();
     if (!qFuzzyCompare(savedZoom, 1.0))
         QTimer::singleShot(0, this, [this, savedZoom] { applyZoom(qBound(0.7, qRound(savedZoom * 10) / 10.0, 1.6)); });   // no "120%" at opening
@@ -5408,12 +5426,9 @@ QWidget *MainWindow::buildYouTubeSidebar()
                                    .replace(QStringLiteral("border-radius: 8px; color: @text; }"), QStringLiteral("border-radius: 8px; }")));
     connect(m_ytChannels, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
         const QString id = item->data(Qt::UserRole).toString();
-        // On air now: the click watches the stream.
-        if (m_liveNow.contains(id) && m_searchPage->onPlay) {
-            const ytmusic::Item live = m_liveNow.value(id);
-            m_searchPage->onPlay({live}, live.artist.isEmpty() ? item->data(kChannelNameRole).toString() : live.artist, 0, false, false);
-            return;
-        }
+        // Always the channel, on air or not: the stream is its first card
+        // there, and its picture on the page starts it (Batin, 2026-12-05:
+        // a click in the menu jumped straight into the stream).
         if (!id.isEmpty()) {
             showYouTube();
             markYouTubeMenu(-1, -1, id);
@@ -5427,11 +5442,10 @@ QWidget *MainWindow::buildYouTubeSidebar()
             return;
         const QString id = item->data(Qt::UserRole).toString(), name = item->data(kChannelNameRole).toString();
         QMenu menu(this);
-        if (m_liveNow.contains(id))
-            menu.addAction(QStringLiteral("Go to %1").arg(name), this, [this, id, name] {
-                showYouTube();
-                markYouTubeMenu(-1, -1, id);
-                m_searchPage->showChannel(id, name);
+        if (m_liveNow.contains(id) && m_searchPage->onPlay)
+            menu.addAction(QStringLiteral("Watch live"), this, [this, id, name] {
+                const ytmusic::Item live = m_liveNow.value(id);
+                m_searchPage->onPlay({live}, live.artist.isEmpty() ? name : live.artist, 0, false, false);
             });
         const bool bell = notifyChannels().contains(id);
         menu.addAction(bell ? QStringLiteral("Turn off notifications") : QStringLiteral("Notify me of new videos"), this,
@@ -5699,7 +5713,7 @@ void MainWindow::markLive()
         row->setIcon(face(id, live));
         if (live) {
             row->setForeground(QColor(0xFF, 0x4D, 0x4D));
-            row->setToolTip(QStringLiteral("%1 · live now: %2\nClick to watch, right-click for the channel")
+            row->setToolTip(QStringLiteral("%1 · live now: %2\nClick for the channel, right-click to watch live")
                                 .arg(row->data(kChannelNameRole).toString(), m_liveNow.value(id).title));
         } else {
             row->setData(Qt::ForegroundRole, QVariant());

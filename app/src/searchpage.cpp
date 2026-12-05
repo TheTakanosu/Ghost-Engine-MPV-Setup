@@ -736,6 +736,35 @@ void SearchPage::setQuery(const QString &text)
         return;
     }
 
+    // A video's link pasted on the YouTube side plays it there as the video
+    // it is. It went down the music side's way for song links and came up
+    // as a song radio there (Batin, 2026-12-05). Its title and channel come
+    // from YouTube's own search for its id, which finds it first.
+    if (m_youtube && !query.contains(QLatin1String("music.youtube.com"), Qt::CaseInsensitive) &&
+        ytmusic::playlistIdIn(query).isEmpty()) {
+        const QString videoId = ytmusic::videoIdIn(query);
+        if (!videoId.isEmpty()) {
+            m_query.clear();   // the same link pasted again plays it again
+            m_client.searchYouTube(videoId, QString(), [this, serial, videoId](QVector<ytmusic::Item> found, QString) {
+                if (serial != m_serial || !onPlay)
+                    return;
+                ytmusic::Item video;
+                for (const ytmusic::Item &it : found)
+                    if (it.id == videoId) {
+                        video = it;
+                        break;
+                    }
+                if (video.id.isEmpty()) {
+                    video.kind = ytmusic::Kind::Video;
+                    video.id = videoId;
+                    video.title = QStringLiteral("YouTube video");
+                }
+                onPlay({video}, video.title, 0, false, false);
+            });
+            return;
+        }
+    }
+
     noteView(QStringLiteral("results:") + query, [this, query] {
         if (m_youtube)
             setYouTubeMode(false);
@@ -1091,6 +1120,10 @@ void SearchPage::showChannel(const QString &channelId, const QString &name)
         m_channelHeader->setLive(true);
         ytmusic::Item first = live;
         first.artist = m_homeChannelName;
+        m_channelHeader->onWatchLive = [this, first] {
+            if (onPlay)
+                onPlay({first}, m_homeChannelName, 0, false, false);
+        };
         QVector<ytmusic::Item> items{first};
         for (const ytmusic::Item &it : std::as_const(m_home))
             if (it.id != live.id)
@@ -1104,6 +1137,25 @@ void SearchPage::showChannel(const QString &channelId, const QString &name)
     if (onChannelShown)
         onChannelShown(channelId, name);
     noteView(QStringLiteral("channel:") + channelId, [this, channelId, name] { showChannel(channelId, name); });
+}
+
+bool SearchPage::refreshHome()
+{
+    // Asked for by Batin (2026-12-05), as a browser's F5.
+    if (!isVisible() || m_views->currentWidget() != m_homePage || m_homeSearch)
+        return false;
+    if (!m_homeChannelId.isEmpty()) {
+        showChannel(m_homeChannelId, m_homeChannelName);
+        return true;
+    }
+    if (m_homeFixed)
+        return false;
+    m_homeGrid->verticalScrollBar()->setValue(0);
+    if (!m_homeChannel.isEmpty())
+        homeChip(m_homeChannel);
+    else
+        fillHome(true);
+    return true;
 }
 
 void SearchPage::homeChip(const QString &channel)

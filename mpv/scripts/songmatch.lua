@@ -211,8 +211,47 @@ end
 -- `everyone` is the whole credit ("Tchaikovsky, Evgeny Kissin, Berlin
 -- Philharmonic"): a classical piece names its composer first while the
 -- upload is the performer's, so any one of them will do (2026-12-05).
+local credited_fully
+
+local function names_match(said, artist, everyone)
+    if same_artist(said, artist) then return true end
+    for name in (everyone or ""):gmatch("[^,]+") do
+        name = name:match("^%s*(.-)%s*$")
+        if name ~= "" and same_artist(said, name) then return true end
+    end
+    return false
+end
+
+-- The quick look first: YouTube's oEmbed answer names the channel ("b4r -
+-- Topic") in about 0.4 s, where yt-dlp -J takes 2 s and at times 7, all of
+-- it before the song could start, and then ytdl_hook asked the same video
+-- again (Batin, 2026-12-05: songs opened late). Only a channel that names
+-- the artist settles it here; anything else (another name, no answer, no
+-- curl) goes on to the full look below, so what is kept does not change.
+local CURL = (os.getenv("SystemRoot") or "C:\\Windows") .. "\\System32\\curl.exe"
+local function quick_credit(id, artist, everyone, done)
+    if not utils.file_info(CURL) then done(false) return end
+    mp.command_native_async({
+        name = "subprocess",
+        args = {CURL, "-s", "-m", "4", "https://www.youtube.com/oembed?format=json&url=https://www.youtube.com/watch?v=" .. id},
+        capture_stdout = true,
+        capture_stderr = true,
+        playback_only = false,
+    }, function(ok, result)
+        local info = ok and result and result.status == 0 and utils.parse_json(result.stdout or "")
+        done(type(info) == "table" and type(info.author_name) == "string" and names_match(info.author_name, artist, everyone))
+    end)
+end
+
 local function credited(id, artist, done, everyone)
     if not artist then done(true) return end
+    quick_credit(id, artist, everyone, function(settled)
+        if settled then done(true) return end
+        credited_fully(id, artist, done, everyone)
+    end)
+end
+
+credited_fully = function(id, artist, done, everyone)
     local args = {YTDLP, "--no-warnings", "-J"}
     local cookies = mp.find_config_file("cookies.txt")
     if cookies then
@@ -251,12 +290,7 @@ local function credited(id, artist, done, everyone)
             return
         end
         local said = table.concat({info.artist or "", info.uploader or "", info.channel or ""}, "|")
-        if same_artist(said, artist) then done(true) return end
-        for name in (everyone or ""):gmatch("[^,]+") do
-            name = name:match("^%s*(.-)%s*$")
-            if name ~= "" and same_artist(said, name) then done(true) return end
-        end
-        done(false)
+        done(names_match(said, artist, everyone))
     end)
 end
 

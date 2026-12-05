@@ -34,6 +34,7 @@ public:
     QString channelId() const { return m_id; }
 
     std::function<void(bool follow)> onFollow;
+    std::function<void()> onWatchLive;   // the picture clicked while on air
     std::function<void(QWheelEvent *)> onWheel;
 
 protected:

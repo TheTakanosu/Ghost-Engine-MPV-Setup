@@ -1,5 +1,7 @@
 #include "channelheader.h"
 
+#include <QMouseEvent>
+
 #include "profile.h"
 #include "theme.h"
 #include "tiles.h"
@@ -50,8 +52,14 @@ public:
     using QWidget::QWidget;
     QPixmap picture;
     bool live = false;
+    std::function<void()> onClick;   // only while live: the stream
 
 protected:
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        if (live && onClick && event->button() == Qt::LeftButton && rect().contains(event->position().toPoint()))
+            onClick();
+    }
     void paintEvent(QPaintEvent *) override
     {
         QPainter p(this);
@@ -318,6 +326,11 @@ void ChannelHeader::setLive(bool live)
     m_liveTag->setVisible(live);
     for (RoundPicture *picture : {m_avatar, m_smallAvatar}) {
         picture->live = live;
+        // On air, the picture is the way into the stream, as on YouTube
+        // (Batin, 2026-12-05).
+        picture->onClick = [this] { if (onWatchLive) onWatchLive(); };
+        picture->setCursor(live ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        picture->setToolTip(live ? QStringLiteral("Watch live") : QString());
         picture->update();
     }
 }
