@@ -150,10 +150,9 @@ QImage render(const Spec &spec)
             break;
     }
     const qreal block = songRow + used.height();
-    qreal y = kMargin + qMax<qreal>(0, (room - used.height()) / 2) + (spec.mark ? 0 : 0);
-    // On a story the block sits a little above the middle, as Spotify's.
-    if (spec.shape == Shape::Story)
-        y = qMax<qreal>(kMargin, (height - markRow - block) / 2 - 40);
+    // The block in the middle of what the mark leaves; on a story a little
+    // above it, as Spotify's.
+    qreal y = qMax<qreal>(kMargin, (height - markRow - block) / 2 - (spec.shape == Shape::Story ? 40 : 0));
 
     if (spec.songOnCard) {
         const QRectF coverBox(kMargin, y, coverSide, coverSide);
