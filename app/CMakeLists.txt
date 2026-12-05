@@ -30,6 +30,7 @@ qt_add_executable(GhostEngine WIN32
     src/songinfo.h src/songinfo.cpp
     src/nowplayingpanel.h src/nowplayingpanel.cpp
     src/queuepanel.h src/queuepanel.cpp
+    src/mediacontrols.h src/mediacontrols.cpp
     src/ytmusic.h src/ytmusic.cpp
     src/searchpage.h src/searchpage.cpp
     src/listheader.h src/listheader.cpp
@@ -51,10 +52,13 @@ qt_add_executable(GhostEngine WIN32
     ghostengine.rc
 )
 qt_add_resources(GhostEngine "assets" PREFIX "/" FILES assets/chevron-down.png)
-target_link_libraries(GhostEngine PRIVATE Qt6::Widgets Qt6::Network dwmapi dbghelp)
+target_link_libraries(GhostEngine PRIVATE Qt6::Widgets Qt6::Network dwmapi dbghelp windowsapp propsys)
 # A .pdb with the release build, so a crash log names the function and line.
 if(MSVC)
     target_compile_options(GhostEngine PRIVATE $<$<CONFIG:Release>:/Zi>)
     target_link_options(GhostEngine PRIVATE $<$<CONFIG:Release>:/DEBUG /OPT:REF /OPT:ICF>)
 endif()
 target_compile_definitions(GhostEngine PRIVATE GHOST_VERSION="${PROJECT_VERSION}")
+
+# Windows' media controls (C++/WinRT): its coroutines want C++20 there.
+set_source_files_properties(src/mediacontrols.cpp PROPERTIES COMPILE_OPTIONS "/std:c++20")

@@ -7,6 +7,7 @@
 #include <QLocalSocket>
 #include <QDir>
 #include <QFileInfo>
+#include "mediacontrols.h"
 #include <QSettings>
 
 #include <windows.h>
@@ -95,6 +96,7 @@ int main(int argc, char *argv[])
     // as one, as Qt does by default on Linux.
     QCoreApplication::setAttribute(Qt::AA_CompressHighFrequencyEvents);
     QApplication app(argc, argv);
+    MediaControls::claimAppId();   // before any window: Windows names the app by it
     QApplication::setOrganizationName("TheTakanosu");
     QApplication::setApplicationName("Ghost Engine");
     QApplication::setApplicationVersion(GHOST_VERSION);

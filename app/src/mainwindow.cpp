@@ -18,6 +18,7 @@
 #include "icons.h"
 #include "nowplaying.h"
 #include "queuepanel.h"
+#include "mediacontrols.h"
 #include <QStackedLayout>
 #include "theme.h"
 #include "tiles.h"
@@ -1441,6 +1442,31 @@ MainWindow::MainWindow()
     QTimer::singleShot(0, this, [this] { applyLayoutColors(); });
 
     // The island: a YouTube video playing whose page is not open.
+    m_media = new MediaControls(this);
+    m_media->onPlayPause = [this] { togglePause(); };
+    m_media->onPlay = [this] { if (m_mpv.connected()) m_mpv.setProperty("pause", false); };
+    m_media->onPause = [this] { if (m_mpv.connected()) m_mpv.setProperty("pause", true); };
+    m_media->onNext = [this] { if (m_mpv.connected()) m_mpv.command({"playlist-next"}); };
+    m_media->onPrevious = [this] { if (m_mpv.connected()) m_mpv.command({"playlist-prev"}); };
+    m_media->onKeep = [this] {
+        if (!m_mpv.connected())
+            return;
+        if (m_mpv.property("user-data/ghost/audio").toBool()) {
+            toggleLiked();
+        } else {
+            const ytmusic::Item it = playingVideoItem();
+            if (it.id.isEmpty())
+                return;
+            bool kept = false;
+            for (const ytmusic::Item &w : watchLater())
+                kept = kept || w.id == it.id;
+            setWatchLater({it}, !kept);
+            toast(kept ? QStringLiteral("Removed from Watch later") : QStringLiteral("Saved to Watch later"));
+        }
+        m_mediaShown.clear();
+        updateMedia();
+    };
+    QTimer::singleShot(4000, this, [] { MediaControls::tagShortcuts(); });
     m_island = new NowIsland(&m_mpv, &m_covers, this);
     m_island->shouldShow = [this] {
         // On both sides, for a song as for a video (Batın, 2026-11-12); a
@@ -1652,6 +1678,7 @@ MainWindow::MainWindow()
     });
     connect(&m_covers, &ThumbnailCache::ready, this, repaint);
     connect(&m_covers, &ThumbnailCache::ready, this, [this] {
+        updateMedia();   // the media box's cover, once it came
         if (m_panel->isVisible() || m_queuePanel->isVisible())
             m_panelSoon.start();
         if (m_pages->currentWidget() == m_profileScroll)
@@ -1660,6 +1687,8 @@ MainWindow::MainWindow()
     connect(&m_mpv, &MpvClient::propertyChanged, this, [this, repaint](const QString &name) {
         if (name == "media-title" || name == "pause")
             updateTray();
+        if (name == "pause")
+            updateMedia();
         // A song played since the last look may have given a list its cover.
         if (name == "user-data/ghost/source")
             QTimer::singleShot(500, repaint);
@@ -2113,6 +2142,10 @@ void MainWindow::quitForReal()
 bool MainWindow::nativeEvent(const QByteArray &eventType, void *message, qintptr *result)
 {
     MSG *msg = static_cast<MSG *>(message);
+    if (m_media && m_media->handle(message)) {
+        *result = 0;
+        return true;
+    }
     if (msg->message == WM_NCCALCSIZE && msg->wParam == TRUE) {
         // The whole window is client area. Maximised, Windows still puts the
         // invisible resize border outside the screen; take it back in.
@@ -4351,6 +4384,7 @@ void MainWindow::toggleLiked()
     const auto [artist, track] = playingSong();
     toggleLiked(playingTarget(), track.isEmpty() ? m_mpv.property("media-title").toString().trimmed()
                                                  : (artist.isEmpty() ? track : artist + QStringLiteral(" - ") + track));
+    updateMedia();   // the taskbar's like button too
 }
 
 void MainWindow::setProfileSong(const QString &target, const QString &title, const QString &artist, const QString &lines)
@@ -7538,7 +7572,10 @@ void MainWindow::play(const QString &path, bool shuffle, int startAt, const QVec
     QStringList args{QStringLiteral("--input-ipc-server=%1").arg(MpvClient::kPipe),
                      // No sound device: play on in silence, in real time; it
                      // ended every song at once and the list raced (2026-11-11).
-                     QStringLiteral("--audio-fallback-to-null=yes")};
+                     QStringLiteral("--audio-fallback-to-null=yes"),
+                     // Windows' media box is the app's (MediaControls): mpv's
+                     // own was a second one, named "Unknown app".
+                     QStringLiteral("--media-controls=no")};
     if (!QSettings().value("player/window", false).toBool())
         args << QStringLiteral("--script-opts-append=ghost-window=no");
     if (shuffle)
@@ -8461,6 +8498,7 @@ void MainWindow::refreshPanel()
                               !m_mpv.property("user-data/ghost/audio").toBool();
     m_nowPlaying->setLyricsShown(!videoPlaying);
     m_panel->setChannelMode(videoPlaying);
+    updateMedia();
     updatePanelVisibility();
     if (m_queuePanel->isVisible())
         refreshQueue();
@@ -8527,6 +8565,52 @@ void MainWindow::refreshPanel()
         m_panel->setNext(nextTrack, nextArtist, m_covers.get(idForTarget(target), ThumbnailCache::Size::Card));
     } else {
         m_panel->setNext(QString(), QString(), QPixmap());
+    }
+}
+
+void MainWindow::updateMedia()
+{
+    if (!m_media)
+        return;
+    const QString path = m_mpv.connected() ? m_mpv.property("path").toString() : QString();
+    m_media->setActive(!path.isEmpty());
+    if (path.isEmpty()) {
+        m_mediaShown.clear();
+        return;
+    }
+    m_media->setPlaying(!m_mpv.property("pause").toBool());
+    const bool video = !m_mpv.property("user-data/ghost/audio").toBool();
+    QString title, artist, list;
+    if (video) {
+        title = m_mpv.property("media-title").toString();
+        artist = m_mpv.property("metadata/by-key/uploader").toString();
+    } else {
+        const auto [a, t] = playingSong();
+        title = t.isEmpty() ? m_mpv.property("media-title").toString() : t;
+        artist = a;
+        const QString listPath = playingListPath();
+        list = listPath.isEmpty() ? QString() : Playlist::peek(listPath).name;
+    }
+    QString id = youtube::videoId(m_mpv.property("user-data/ghost/source").toString());
+    if (id.isEmpty())
+        id = idForTarget(path);
+    const QPixmap cover = m_covers.get(id, ThumbnailCache::Size::Hero);
+    // Given again only when it changed (a cover is a PNG each time).
+    const QString shown = title + QLatin1Char('|') + artist + QLatin1Char('|') + list + QLatin1Char('|') + id +
+                          (cover.isNull() ? QStringLiteral("|-") : QStringLiteral("|c"));
+    if (shown != m_mediaShown) {
+        m_mediaShown = shown;
+        m_media->setInfo(title, artist, list, cover.toImage(), video);
+    }
+    if (video) {
+        const QString vid = playingVideoItem().id;
+        bool kept = false;
+        for (const ytmusic::Item &w : watchLater())
+            kept = kept || w.id == vid;
+        m_media->setKept(kept, true, !vid.isEmpty());
+    } else {
+        m_media->setKept(m_nowPlaying->isLiked && m_nowPlaying->isLiked(), false,
+                         m_nowPlaying->canLike && m_nowPlaying->canLike());
     }
 }
 
