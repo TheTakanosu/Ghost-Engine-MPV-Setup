@@ -568,7 +568,7 @@ const QList<QPair<QString, QStringList>> &allNotes()
         }},
         {QStringLiteral("1.7.2"), {
             "Import from Spotify is a window of its own: play songs and open playlists while it reads, or close it and it carries on, coming back when it's done.",
-            "Import from Spotify no longer drops songs Spotify held back for a moment: they are asked again at the end, more slowly, up to three more rounds.",
+            "Import from Spotify reads long lists whole: a 995 song list stopped at 188 when Spotify said \"too many requests\"; songs are now asked a little slower, and if Spotify still asks to slow down the window counts down a short wait and goes on.",
             "Artists who share a name: the artist page and the card beside the song open the one you are listening to (the biggest of that name), not a stranger with an empty page.",
             "Playback speed up to 5x: a slider in the video's speed menu, beside the usual speeds. A speed belongs to the video it is set on: the next video, and songs, start at 1x.",
             "The channels in the YouTube menu open the channel, live or not; right-click one on air to watch it, or click its picture on the channel page.",

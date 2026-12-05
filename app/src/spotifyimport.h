@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDialog>
+#include <QElapsedTimer>
 #include <QNetworkAccessManager>
 #include <QPair>
 #include <QStringList>
@@ -10,6 +11,7 @@ class QLabel;
 class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
+class QTimer;
 
 // Spotify lists brought into the library without a key, as the bot does
 // (Takanosu-YT-Indexer vault/spotify.py): the public embed player at
@@ -44,6 +46,9 @@ signals:
     void progress(int done, int total);
     // Some songs did not come: asked again, more slowly (round 1, 2, ...).
     void retrying(int left, int round);
+    // Spotify said "too many requests": nothing is asked for `seconds`,
+    // then one song at a time (0: going on again).
+    void cooling(int seconds);
     // `name` empty for a track list (the user names it); `error` set when
     // nothing could be read.
     void finished(const QString &name, const QVector<spotify::Track> &tracks, int unread, const QString &error);
@@ -52,6 +57,7 @@ private:
     void fetchList();
     void pump();
     void fetchTrack(int index, int attempt);
+    void coolDown();
 
     QNetworkAccessManager m_net;
     Request m_request;
@@ -62,6 +68,14 @@ private:
     int m_read = 0;             // songs read so far
     int m_pass = 0;             // 0, then a slower pass per round of retries
     int m_serial = 0;
+    // Spotify's 429 (2026-12-05: after ~190 songs, Retry-After 0, and it
+    // stays while it is asked): everything waits, then one at a time.
+    bool m_cooling = false;
+    bool m_slow = false;        // one at a time since the first 429
+    int m_coolMs = 0;           // the last wait; doubles while 429s go on
+    int m_coolings = 0;         // waits in a row with no song read between
+    QElapsedTimer m_lastStart;  // the last song page asked for (kGapMs apart)
+    bool m_pumpLater = false;   // a pump is already set for when the gap is up
 };
 
 } // namespace spotify
@@ -84,6 +98,8 @@ private:
     void begin();
     bool m_reading = false;
     QString m_retryNote;   // said while songs are asked again
+    int m_coolLeft = 0;    // seconds Spotify is left alone, counted down
+    QTimer *m_coolTick;
     QPlainTextEdit *m_text;
     QLabel *m_status;
     QProgressBar *m_bar;

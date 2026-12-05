@@ -23,6 +23,11 @@ namespace spotify {
 
 namespace {
 constexpr int kParallel = 4;      // measured: 170 track pages in 24 s, no 429
+// A song page started at most this often. Measured 2026-12-05 on the 995
+// song list: unpaced (~12 a second) Spotify said 429 at song 188, and then
+// kept saying it to that user agent for 5-10 minutes; about 8 a second
+// (curl, 4 at a time) read all 995 without one.
+constexpr int kGapMs = 200;
 constexpr int kAttempts = 5;
 // Songs not read after their attempts are asked again at the end, one at a
 // time and after a pause, up to this many more times: a friend of Batin's
@@ -99,6 +104,40 @@ void Importer::cancel()
 {
     ++m_serial;
     m_running = 0;
+    m_cooling = m_pumpLater = false;
+}
+
+void Importer::coolDown()
+{
+    if (m_cooling)
+        return;   // the others in flight came back 429 too: one wait
+    // Measured 2026-12-05: once Spotify says 429 it says it to that user
+    // agent for 5-10 minutes, and the old retries (4 at a time, every few
+    // seconds) sat at "188 / 995" all along. Left alone, then one song
+    // to see; 1, 2, 4, 5, 5 minutes.
+    m_coolMs = m_coolMs ? qMin(m_coolMs * 2, 300000) : 60000;
+    if (++m_coolings > 5) {
+        // Spotify still says no after ~17 minutes: keep what came.
+        ++m_serial;   // the ones still in flight are dropped
+        m_pumpLater = false;
+        m_queue.clear();
+        m_next = 0;
+        m_pass = kExtraPasses;
+        m_running = 0;
+        pump();
+        return;
+    }
+    m_cooling = true;
+    m_slow = true;
+    emit cooling(m_coolMs / 1000);
+    const int serial = m_serial;
+    QTimer::singleShot(m_coolMs, this, [this, serial] {
+        if (serial != m_serial)
+            return;
+        m_cooling = false;
+        emit cooling(0);
+        pump();
+    });
 }
 
 void Importer::start(const Request &request)
@@ -107,6 +146,9 @@ void Importer::start(const Request &request)
     m_request = request;
     m_tracks.clear();
     m_next = m_running = m_read = m_pass = 0;
+    m_cooling = m_slow = m_pumpLater = false;
+    m_coolMs = m_coolings = 0;
+    m_lastStart.invalidate();
     m_queue.clear();
     if (request.kind == Request::Tracks) {
         m_tracks.resize(request.trackIds.size());
@@ -162,8 +204,25 @@ void Importer::fetchList()
 
 void Importer::pump()
 {
-    const int parallel = m_pass == 0 ? kParallel : 1;
+    if (m_cooling)
+        return;
+    const int parallel = m_pass == 0 && !m_slow ? kParallel : 1;
     while (m_running < parallel && m_next < m_queue.size()) {
+        const qint64 wait = m_lastStart.isValid() ? kGapMs - m_lastStart.elapsed() : 0;
+        if (wait > 0) {
+            if (!m_pumpLater) {
+                m_pumpLater = true;
+                const int serial = m_serial;
+                QTimer::singleShot(int(wait), this, [this, serial] {
+                    if (serial != m_serial)
+                        return;
+                    m_pumpLater = false;
+                    pump();
+                });
+            }
+            return;
+        }
+        m_lastStart.start();
         ++m_running;
         fetchTrack(m_queue[m_next++], 0);
     }
@@ -203,9 +262,18 @@ void Importer::fetchTrack(int index, int attempt)
         if (serial != m_serial)
             return;
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        // Too many at once (429), or the server or the line hiccuped: back
-        // off and try again, longer each time (Retry-After when given).
-        if ((status == 429 || status >= 500 || status == 0) && attempt + 1 < kAttempts) {
+        // Too many requests: the song goes back to the front of the line,
+        // its attempts untouched, and nothing is asked until Spotify has
+        // been left alone a while (it sends Retry-After: 0, so no hint).
+        if (status == 429) {
+            --m_running;
+            m_queue.insert(m_next, index);
+            coolDown();
+            return;
+        }
+        // The server or the line hiccuped: back off and try again, longer
+        // each time (Retry-After when given).
+        if ((status >= 500 || status == 0) && attempt + 1 < kAttempts) {
             int wait = qMin(1500 * (1 << attempt), 20000);
             const int after = reply->rawHeader("Retry-After").toInt();
             if (after > 0)
@@ -224,6 +292,11 @@ void Importer::fetchTrack(int index, int attempt)
         if (!title.isEmpty() && m_tracks[index].title.isEmpty()) {
             m_tracks[index] = Track{artists.join(QStringLiteral(", ")), title};
             ++m_read;
+            // A song came: the next 429 is a new one, waited from the start.
+            if (m_coolings) {
+                m_coolings = 0;
+                m_coolMs = 0;
+            }
         }
         --m_running;
         emit progress(m_read, int(m_tracks.size()));
@@ -259,6 +332,7 @@ SpotifyImportDialog::SpotifyImportDialog(QWidget *parent) : QDialog(parent)
     column->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, this, [this] {
         m_importer.cancel();
+        m_coolTick->stop();
         m_reading = false;
         reject();
     });
@@ -273,6 +347,35 @@ SpotifyImportDialog::SpotifyImportDialog(QWidget *parent) : QDialog(parent)
                               .arg(m_retryNote.isEmpty() ? QStringLiteral("You can keep using Ghost Engine; closing this window keeps the import going.")
                                                          : m_retryNote));
     });
+    // Spotify's "too many requests": a countdown, so the window doesn't look
+    // stuck at "188 / 995" (it did, 2026-12-05, for minutes).
+    m_coolTick = new QTimer(this);
+    m_coolTick->setInterval(1000);
+    const auto sayCooling = [this] {
+        m_status->setText(QStringLiteral("%1 / %2   Spotify asked to slow down: going on in %3 s, one song at a time.")
+                              .arg(m_bar->value())
+                              .arg(m_bar->maximum())
+                              .arg(m_coolLeft));
+    };
+    connect(m_coolTick, &QTimer::timeout, this, [this, sayCooling] {
+        if (--m_coolLeft <= 0) {
+            m_coolTick->stop();
+            return;
+        }
+        sayCooling();
+    });
+    connect(&m_importer, &spotify::Importer::cooling, this, [this, sayCooling](int seconds) {
+        m_coolLeft = seconds;
+        if (seconds > 0) {
+            sayCooling();
+            m_coolTick->start();
+        } else {
+            m_coolTick->stop();
+            m_status->setText(QStringLiteral("%1 / %2   Going on, one song at a time.")
+                                  .arg(m_bar->value())
+                                  .arg(m_bar->maximum()));
+        }
+    });
     connect(&m_importer, &spotify::Importer::retrying, this, [this](int left, int round) {
         m_retryNote = QStringLiteral("Spotify held back %1 songs: asking again, more slowly (round %2 of 3).").arg(left).arg(round);
         m_status->setText(m_retryNote);
@@ -280,6 +383,7 @@ SpotifyImportDialog::SpotifyImportDialog(QWidget *parent) : QDialog(parent)
     connect(&m_importer, &spotify::Importer::finished, this,
             [this](QString name, const QVector<spotify::Track> &tracks, int unread, const QString &error) {
         m_reading = false;
+        m_coolTick->stop();
         // Put away while it read: back in sight for the name or the error.
         if (!isVisible()) {
             show();
