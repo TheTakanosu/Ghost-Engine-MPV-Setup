@@ -611,6 +611,10 @@ void LyricsView::mouseMoveEvent(QMouseEvent *event)
 
 void LyricsView::mouseReleaseEvent(QMouseEvent *event)
 {
+    // A right-click's release came here too and cleared the selection just
+    // before its menu opened, so the menu never had "Copy selected lines".
+    if (event->button() != Qt::LeftButton)
+        return;
     if (m_selecting) {
         m_selecting = false;
         return;
