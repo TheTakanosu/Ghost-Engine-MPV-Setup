@@ -158,6 +158,9 @@ private:
     ToggleSwitch *m_cookiesBrowser;
     QComboBox *m_browser;
     void saveCookiesBrowser();
+    bool pickOtherBrowser();
+    static QString otherName(const QString &value);
+    int m_lastBrowser = 0;
     QTimer *m_memoryTimer;
     bool m_loading = false;
 

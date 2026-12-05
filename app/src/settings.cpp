@@ -1,4 +1,6 @@
 #include "settings.h"
+#include <QSignalBlocker>
+#include <QFileDialog>
 
 #include "equalizer.h"
 #include "icons.h"
@@ -296,6 +298,15 @@ QList<Browser> findBrowsers()
     for (const auto &[name, folder, value] : chromiums)
         if (QDir(local + '/' + folder).exists())
             found.append({QString::fromLatin1(name) + QStringLiteral(" (may not work)"), QString::fromLatin1(value), {}});
+    // Opera keeps its profile in Roaming, and Opera GX in a folder of its
+    // own, which yt-dlp is given as the path (Batin, 2026-12-05).
+    const std::pair<const char *, const char *> operas[] = {
+        {"Opera", "Opera Software/Opera Stable"}, {"Opera GX", "Opera Software/Opera GX Stable"},
+    };
+    for (const auto &[name, folder] : operas)
+        if (QDir(roaming + '/' + folder).exists())
+            found.append({QString::fromLatin1(name) + QStringLiteral(" (may not work)"),
+                          QStringLiteral("opera:") + QDir::toNativeSeparators(roaming + '/' + folder), {}});
     return found;
 }
 
@@ -1202,7 +1213,7 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
     browserRow->addWidget(m_cookiesBrowser);
     addRow(signIn, "Use my browser's cookies instead",
            "When a song fails, yt-dlp reads your YouTube sign-in from the browser, so it never goes "
-           "stale. Firefox, Zen and the other Firefox builds work best.",
+           "stale. Firefox, Zen and the other Firefox builds work best; Other browser... takes any profile folder.",
            browserBox);
     auto *guide = new QPushButton("How to get cookies.txt, step by step");
     guide->setObjectName("link");
@@ -1239,7 +1250,16 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
         saveCookiesBrowser();
     });
     connect(m_browser, &QComboBox::currentIndexChanged, this, [this] {
-        if (!m_loading && m_cookiesBrowser->isChecked())
+        if (m_loading)
+            return;
+        if (m_browser->currentData().toString() == QLatin1String("?other") && !pickOtherBrowser()) {
+            const QSignalBlocker quiet(m_browser);
+            m_browser->setCurrentIndex(m_lastBrowser);
+            return;
+        }
+        m_lastBrowser = m_browser->currentIndex();
+        m_cookiesBrowser->setEnabled(true);
+        if (m_cookiesBrowser->isChecked())
             saveCookiesBrowser();
     });
 
@@ -1415,6 +1435,49 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
     load();
 }
 
+QString SettingsPage::otherName(const QString &value)
+{
+    // "firefox:C:/.../Profiles/abc.default" -> "Other: abc.default"
+    const int colon = value.indexOf(':');
+    if (colon < 0 || colon == 1)
+        return value;
+    return QStringLiteral("Other: ") + QFileInfo(value.mid(colon + 1)).fileName();
+}
+
+bool SettingsPage::pickOtherBrowser()
+{
+    // A browser not listed (Batin, 2026-12-05): its profile folder, the one
+    // that holds its cookies. A Firefox build keeps cookies.sqlite in it, a
+    // Chromium one Network\Cookies (or Cookies), under the profile or under
+    // "User Data\Default".
+    const QString folder = QFileDialog::getExistingDirectory(this,
+        "Choose the browser's profile folder (the one with its cookies)", QDir::homePath());
+    if (folder.isEmpty())
+        return false;
+    QString value;
+    const QDir dir(folder);
+    if (dir.exists(QStringLiteral("cookies.sqlite")))
+        value = QStringLiteral("firefox:") + QDir::toNativeSeparators(folder);
+    else if (dir.exists(QStringLiteral("Network/Cookies")) || dir.exists(QStringLiteral("Cookies")) ||
+             dir.exists(QStringLiteral("Default/Network/Cookies")))
+        value = QStringLiteral("chromium:") + QDir::toNativeSeparators(folder);
+    if (value.isEmpty()) {
+        QMessageBox::information(this, "Other browser",
+            "No cookies were found in that folder.\n\nPick the browser's profile folder: for a Firefox build "
+            "the one with cookies.sqlite in it, for a Chrome-like one its \"User Data\" folder. "
+            "Or put a cookies.txt next to mpv.exe instead.");
+        return false;
+    }
+    const QSignalBlocker quiet(m_browser);
+    int at = m_browser->findData(value);
+    if (at < 0) {
+        at = m_browser->count() - 1;   // before "Other browser..."
+        m_browser->insertItem(at, otherName(value), value);
+    }
+    m_browser->setCurrentIndex(at);
+    return true;
+}
+
 void SettingsPage::saveCookiesBrowser()
 {
     const QString browser = m_cookiesBrowser->isChecked() ? m_browser->currentData().toString() : QString();
@@ -1437,10 +1500,11 @@ void SettingsPage::load()
     for (const Browser &b : findBrowsers())
         m_browser->addItem(b.name, b.value);
     if (!chosen.isEmpty() && m_browser->findData(chosen) < 0)
-        m_browser->addItem(chosen, chosen);
-    if (m_browser->count() == 0)
-        m_browser->addItem("No browser found", QString());
+        m_browser->addItem(otherName(chosen), chosen);
+    // Any other browser: its profile folder, picked by hand.
+    m_browser->addItem(QStringLiteral("Other browser..."), QStringLiteral("?other"));
     m_browser->setCurrentIndex(chosen.isEmpty() ? 0 : m_browser->findData(chosen));
+    m_lastBrowser = m_browser->currentIndex();
     m_cookiesBrowser->setChecked(!chosen.isEmpty());
     m_cookiesBrowser->setEnabled(!m_browser->currentData().toString().isEmpty() || !chosen.isEmpty());
     // A format written by hand, not one of ours, is shown as such and left
