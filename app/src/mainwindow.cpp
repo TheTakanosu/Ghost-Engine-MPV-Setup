@@ -225,17 +225,10 @@ protected:
         constexpr qreal r = 12;
         const QRectF box(rect());
         p.setRenderHint(QPainter::Antialiasing);
-        // Square at the top, where it meets the page's list across the
-        // card's whole width; round at the bottom, with the card's corners
-        // (Batin, 2026-12-05: the top ones rounded showed the page behind).
+        // Round at all four corners, a card of its own (Batin, 2026-12-05:
+        // square at the top was not what he meant).
         QPainterPath sheet;
-        sheet.moveTo(box.topLeft());
-        sheet.lineTo(box.topRight());
-        sheet.lineTo(box.right(), box.bottom() - r);
-        sheet.arcTo(QRectF(box.right() - 2 * r, box.bottom() - 2 * r, 2 * r, 2 * r), 0, -90);
-        sheet.lineTo(box.left() + r, box.bottom());
-        sheet.arcTo(QRectF(box.left(), box.bottom() - 2 * r, 2 * r, 2 * r), 270, -90);
-        sheet.closeSubpath();
+        sheet.addRoundedRect(box, r, r);
         const QColor fill = theme::panelRaised();
         p.fillPath(sheet, fill);
         // The grip in one solid colour between the sheet's and the muted
