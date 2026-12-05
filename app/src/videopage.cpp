@@ -1243,7 +1243,13 @@ VideoPage::VideoPage(QWidget *parent) : QWidget(parent)
     m_page->setFrameShape(QFrame::NoFrame);
     m_page->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_page->viewport()->setAutoFillBackground(false);
-    connect(m_page->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] { if (onScrolled) onScrolled(); });
+    connect(m_page->verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int value) {
+        if (onScrolled)
+            onScrolled();
+        // Six rows or so before the end, so the next ones are there in time.
+        if (onNearEnd && value >= m_page->verticalScrollBar()->maximum() - int(500 * theme::zoom()))
+            onNearEnd();
+    });
 
     m_listName = new ElidedLabel;
     m_listName->setObjectName("sectionTitle");

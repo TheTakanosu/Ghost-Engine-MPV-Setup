@@ -131,6 +131,11 @@ public:
     // What YouTube shows beside a video to watch next (~20), the way its
     // home page is made: the YouTube mode's home is built from these.
     void related(const QString &videoId, std::function<void(QVector<Item>)> done);
+    // The same list page by page, as YouTube's watch page goes on while it
+    // is scrolled: `next` empty for the first page; the answer brings the
+    // token for the page after, empty at the end.
+    void relatedPage(const QString &videoId, const QString &next,
+                     std::function<void(QVector<Item>, QString next)> done);
 
     // A channel's latest videos (~15) from its public feed, no sign-in:
     // what the Following page is made of.

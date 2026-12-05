@@ -421,7 +421,14 @@ Item lockupItem(const QJsonObject &row, bool channelLine)
 
 void Client::related(const QString &videoId, std::function<void(QVector<Item>)> done)
 {
-    post("next", {{"videoId", videoId}}, [done](const QJsonObject &answer) {
+    relatedPage(videoId, {}, [done](QVector<Item> items, const QString &) { done(items); });
+}
+
+void Client::relatedPage(const QString &videoId, const QString &next,
+                         std::function<void(QVector<Item>, QString)> done)
+{
+    const QJsonObject body = next.isEmpty() ? QJsonObject{{"videoId", videoId}} : QJsonObject{{"continuation", next}};
+    post("next", body, [done, first_page = next.isEmpty()](const QJsonObject &answer) {
         QVector<Item> items;
         // The watch page's side list.
         for (const QJsonObject &row : all(answer, "lockupViewModel")) {
@@ -429,7 +436,10 @@ void Client::related(const QString &videoId, std::function<void(QVector<Item>)> 
             if (!item.id.isEmpty() && !item.title.isEmpty())
                 items << item;
         }
-        done(items);
+        // The first page has the comments' token too, ahead of the side
+        // list's: only the side list's own is the way on.
+        const QJsonValue side = first_page ? QJsonValue(first(answer, "secondaryResults")) : QJsonValue(answer);
+        done(items, first(side, "continuationCommand").value("token").toString());
     }, true);
 }
 

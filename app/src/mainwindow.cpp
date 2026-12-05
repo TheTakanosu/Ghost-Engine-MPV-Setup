@@ -785,6 +785,7 @@ MainWindow::MainWindow()
     m_videoPage->onScreenMoved = [this] { placeWithPage(); };
     // While the page scrolls, mpv's window moves in the same step as the
     // page, or the old picture is seen for a moment over the top bar.
+    m_videoPage->onNearEnd = [this] { moreRelated(); };
     m_videoPage->onScrolled = [this] {
         // The page is painted where it now is first, then mpv's window is
         // moved over it, in the same step: no jump between the two.
@@ -2004,6 +2005,9 @@ MainWindow::MainWindow()
     // F5 fills the YouTube Home (or the channel or chip shown) again, as in
     // a browser (Batin, 2026-12-05); on the music side, the library.
     connect(new QShortcut(QKeySequence(Qt::Key_F5), this), &QShortcut::activated, this, [this] {
+        // On a lone video's page, its suggestions.
+        if (m_pages->currentWidget() == m_videoPage && refreshRelated())
+            return;
         if (!m_searchPage->refreshHome())
             rescan();
     });
@@ -8224,18 +8228,33 @@ void MainWindow::extendSingleVideo(const QString &list, const QString &id)
         !QFileInfo(list).absolutePath().startsWith(QFileInfo(foundFolder()).absoluteFilePath(), Qt::CaseInsensitive))
         return;
     m_extendedLists.insert(list);
-    m_ytClient.related(id, [this, list, id](QVector<ytmusic::Item> items) {
+    m_relatedList = list;
+    m_relatedId = id;
+    m_relatedNext.clear();
+    m_relatedSeen = {id};
+    for (const PlaylistEntry &e : Playlist::peek(list).readEntries())
+        m_relatedSeen.insert(youtube::videoId(e.target));
+    addRelated(list, id, {});
+}
+
+void MainWindow::addRelated(const QString &list, const QString &id, const QString &next)
+{
+    m_relatedBusy = true;
+    m_ytClient.relatedPage(id, next, [this, list, id](QVector<ytmusic::Item> items, const QString &after) {
+        if (list != m_relatedList || id != m_relatedId)
+            return;   // a newer side list asked meanwhile: its answer counts
+        m_relatedBusy = false;
         if (playingListPath() != list)
             return;
+        m_relatedNext = after;
         items = rankRelated(items, m_mpv.property("metadata/by-key/uploader").toString());
         QVector<PlaylistEntry> add;
-        QSet<QString> seen{id};
         // A video disliked here is not suggested again (Batin, 2026-11-21).
         const QStringList disliked = QSettings().value("youtube/disliked").toStringList();
         for (const ytmusic::Item &it : items) {
-            if (it.id.isEmpty() || seen.contains(it.id) || disliked.contains(it.id))
+            if (it.id.isEmpty() || m_relatedSeen.contains(it.id) || disliked.contains(it.id))
                 continue;
-            seen.insert(it.id);
+            m_relatedSeen.insert(it.id);
             add << PlaylistEntry{it.lineTitle(), it.target(), {}};
             if (add.size() >= 20)
                 break;
@@ -8252,6 +8271,50 @@ void MainWindow::extendSingleVideo(const QString &list, const QString &id)
         m_videoListPath.clear();   // read again, with them
         updateVideoPage();
     });
+}
+
+void MainWindow::moreRelated()
+{
+    // The side list goes on as the page is scrolled to its end, as YouTube's
+    // does (Batin, 2026-12-05: it stopped at twenty).
+    if (m_relatedBusy || m_relatedNext.isEmpty() || m_relatedList.isEmpty() || playingListPath() != m_relatedList)
+        return;
+    addRelated(m_relatedList, m_relatedId, m_relatedNext);
+}
+
+bool MainWindow::refreshRelated()
+{
+    // F5 on a lone video's page: what was suggested and not yet played goes,
+    // and YouTube is asked again for the video playing now (Batin,
+    // 2026-12-05), as a browser's reload of the watch page would.
+    const QString list = playingListPath();
+    if (list.isEmpty() || list != m_relatedList || m_relatedBusy)
+        return false;
+    const int pos = m_mpv.property("playlist-pos").toInt();
+    const QVector<PlaylistEntry> entries = Playlist::peek(list).readEntries();
+    if (pos < 0 || entries.size() != m_mpv.property("playlist-count").toInt())
+        return false;   // mpv's list and the file are not the same: nothing to cut safely
+    const QString id = youtube::videoId(entries.value(pos).target);
+    if (id.isEmpty())
+        return false;
+    QVector<int> keep;
+    for (int i = 0; i <= pos; ++i)
+        keep << i;
+    if (keep.size() < entries.size()) {
+        if (!Playlist::writeOrder(list, keep))
+            return false;
+        for (int i = int(entries.size()) - 1; i > pos; --i)
+            m_mpv.command({"playlist-remove", QString::number(i)});
+    }
+    m_relatedId = id;
+    m_relatedNext.clear();
+    m_relatedSeen.clear();
+    for (int i = 0; i <= pos; ++i)
+        m_relatedSeen.insert(youtube::videoId(entries.value(i).target));
+    m_videoListPath.clear();
+    updateVideoPage();
+    addRelated(list, id, {});
+    return true;
 }
 
 void MainWindow::describeVideo(const QString &id)

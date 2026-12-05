@@ -608,6 +608,15 @@ private:
     void schedulePlace();
     void watchVideoMouse();
     void extendSingleVideo(const QString &list, const QString &id);   // a lone video's side list: what YouTube suggests next
+    // More of it as the page is scrolled down, and F5 for a fresh one.
+    void addRelated(const QString &list, const QString &id, const QString &next);
+    void moreRelated();
+    bool refreshRelated();
+    QString m_relatedList;            // the lone video's list the side list belongs to
+    QString m_relatedId;              // the video it was asked for
+    QString m_relatedNext;            // YouTube's token for the next page, empty at the end
+    QSet<QString> m_relatedSeen;      // ids in the list already
+    bool m_relatedBusy = false;
     QSet<QString> m_extendedLists;
     bool searchOpen() const;
     void offerNextVideo();   // a video ended: the Up next card

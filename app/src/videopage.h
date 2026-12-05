@@ -216,6 +216,7 @@ public:
     std::function<void()> onToggleMute;
     std::function<void()> onScreenMoved;   // screen() moved or changed size
     std::function<void()> onScrolled;      // the page scrolled: mpv's window must follow now
+    std::function<void()> onNearEnd;       // scrolled to the side list's last rows: more of it, if there is
     std::function<void()> onMinimize;      // to the mini player
     std::function<void()> onGoLive;        // back to a stream's live edge
     std::function<void()> onRestore;       // the mini player was clicked
