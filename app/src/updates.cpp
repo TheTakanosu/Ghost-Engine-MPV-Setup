@@ -575,6 +575,7 @@ const QList<QPair<QString, QStringList>> &allNotes()
             "F5 fills the YouTube Home (or the channel shown) again.",
             "A YouTube link pasted into the search on the YouTube side plays that video, instead of a song radio on the music side.",
             "Songs from imported lists start sooner: the check that the right artist's upload was found takes a fraction of a second instead of two to seven.",
+            "Live streams start in about 4 seconds instead of 15 to 20: Normalize volume no longer waits for sound a stream does not have yet.",
             "Closing the app no longer crashes it now and then.",
             "The mpv window for song lists is off again: since 1.3.3 it came on by itself from the app's second start. Turn it on in Settings > Player if you want it.",
             "Discord Rich Presence starts on its own after setup, with no need to run ghost_rpc.bat: it finds the Python that has what it needs, and installs that if it is missing.",

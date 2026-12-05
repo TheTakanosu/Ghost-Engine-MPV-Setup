@@ -28,10 +28,47 @@ end
 -- plays.
 local sound_only = false
 
+-- The app's Normalize volume (@ghostnorm, ffmpeg's dynaudnorm with 500 ms
+-- frames over a 31-frame window) looks some 7.5 s of sound ahead. A video
+-- has that at once; a stream opened at its newest segment does not, so it
+-- sat on its first picture until three more 5 s segments had come: 14 s in
+-- the app against 4 s without the filter (measured, Batin, 2026-12-05: live
+-- streams opened very late). For a stream it is swapped for a short look
+-- ahead (200 ms frames, 5 of them), and the app's own is put back for the
+-- next file.
+local kept_norm = nil
+local function restore_norm()
+    if not kept_norm then return end
+    -- Only over the short one this put there: turned off (or set again) in
+    -- the app meanwhile, the app's choice stands.
+    for _, f in ipairs(mp.get_property_native("af", {}) or {}) do
+        if f.label == "ghostnorm" and f.params and (f.params.graph or ""):find("f=200:g=5", 1, true) then
+            mp.commandv("af", "remove", "@ghostnorm")
+            mp.commandv("af", "add", kept_norm)
+            break
+        end
+    end
+    kept_norm = nil
+end
+local function quick_norm()
+    for _, f in ipairs(mp.get_property_native("af", {}) or {}) do
+        if f.label == "ghostnorm" and f.name == "lavfi" and f.params and f.params.graph then
+            local graph = f.params.graph
+            if not graph:find("f=200:g=5", 1, true) then
+                kept_norm = "@ghostnorm:lavfi=[" .. graph .. "]"
+                mp.commandv("af", "remove", "@ghostnorm")
+                mp.commandv("af", "add", "@ghostnorm:lavfi=[dynaudnorm=f=200:g=5:p=0.9:m=4]")
+            end
+            return
+        end
+    end
+end
+
 -- The app shows "LIVE" and "Go live" by this.
 mp.register_event("start-file", function()
     mp.set_property_native("user-data/ghost/live", false)
     sound_only = false
+    restore_norm()
 end)
 
 mp.register_event("playback-restart", function()
@@ -61,6 +98,7 @@ mp.add_hook("on_load", 11, function()
         return
     end
     mp.set_property_native("user-data/ghost/live", true)
+    quick_norm()
     -- A stream on air opens at what is on air now, never at a second kept
     -- from before ("pick up where you left off" asked for 1:00:59 of an
     -- hour long window and the picture stayed black).
