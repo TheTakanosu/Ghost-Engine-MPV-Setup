@@ -550,6 +550,19 @@ const QList<QPair<QString, QStringList>> &allNotes()
             "If an app update ever stops halfway, Ghost Engine tells you on its next start and shows how to finish it.",
             "Fixes: a video that stopped early because the connection dropped picks up where it was; zoom shows its percentage at once and changes in one go; the Discord status's memory is counted in Settings.",
         }},
+        {QStringLiteral("1.7.0"), {
+            "Share lyrics as a picture: select lines on the lyrics page and right-click, or press Share as picture. Pick the background (the cover's colour, the blurred cover, a colour, your own picture or transparent), font, size and shape, then copy or save it.",
+            "Your profile: a banner (right-click the header > Change banner...), and a song or a few of its lines to show (right-click a song > Show on my profile, or select lyrics > Put these lines on my profile).",
+            "Liked songs puts the newest first, and songs you liked show a tick in search, on artist pages and in lists.",
+            "Click an artist's name under a song to open the artist. An artist's shuffle plays all of their songs, not only the top five.",
+            "Export as text for Spotify: right-click a playlist to copy it as \"Artist - Song\" lines for a converter such as TuneMyMusic.",
+            "Sign in with Opera, Opera GX or any other browser's profile folder (Settings > YouTube sign-in). If the cookies.txt sign-in has ended, the app says so.",
+            "If songs do not start because YouTube can't be reached (often a VPN or a DNS tool), the app tells you.",
+            "Settings > Privacy: keep your name off the lists you share.",
+            "Up next on videos puts the same channel, channels you follow and channels you watch first.",
+            "Long pieces (concertos, long mixes) play instead of being skipped; full albums and compilations are still left out.",
+            "Fixes: cookies.txt is no longer rewritten (and signed out) by the player; a video's sound comes back after a long pause; removing the playing list's songs updates \"N of M\"; no list springs up at a playlist's end; the Recommended handle lets go of the mouse; the artist card says followers; less memory for artist pictures.",
+        }},
     };
     return notes;
 }

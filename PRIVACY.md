@@ -15,10 +15,12 @@ Discord bot is a separate project.
 | Your playlists | `Music\Ghost Engine` (and any folder you add) |
 | Songs you download | `%LOCALAPPDATA%\TheTakanosu\Ghost Engine\offline` |
 | Covers, lyrics and song details, kept so they load fast | `%LOCALAPPDATA%\TheTakanosu\Ghost Engine\cache` |
-| What you have listened to (play counts, and your history: the last 1,000 plays of the last 90 days) | `%LOCALAPPDATA%\TheTakanosu\Ghost Engine\listening.json` |
+| What you have listened to (play counts, a count for each year of songs, videos, artists, days, hours and time listened, and your history: the last 1,000 plays of the last 90 days) | `%LOCALAPPDATA%\TheTakanosu\Ghost Engine\listening.json` |
+| Your profile's banner, and the song or lyric lines you put on it | `%LOCALAPPDATA%\TheTakanosu\Ghost Engine` and the registry |
+| Lyrics pictures you make | only where you save them, or the clipboard; a picture of your own you use for one is not kept |
 | Your Discord name and avatar, for the profile card | `%LOCALAPPDATA%\TheTakanosu\Ghost Engine` |
 | Settings | the registry, `HKEY_CURRENT_USER\Software\TheTakanosu\Ghost Engine` |
-| Player settings and `cookies.txt`, if you add one | the mpv folder (`C:\mpv` by default) |
+| Player settings and `cookies.txt`, if you add one | the mpv folder (`C:\mpv` by default); yt-dlp is given a copy in `%TEMP%`, so the file itself is never rewritten |
 | A short log of what the player did, only if you turn it on in mpv.conf (`script-opts-append=ghost-log=<path>`); off by default | where that line says; it starts empty each time and stops at 5 MB |
 | A crash report, if the app ever crashes | `%TEMP%\GhostEngine-crash.txt`; it is never sent anywhere |
 
@@ -40,6 +42,12 @@ Only these, and only for what is listed:
   yt-dlp or mpv has a newer version, and to download it when you say so.
 - **Discord** (`cdn.discordapp.com`): your avatar, for the profile card.
 - **nodejs.org**: only when the installer or an update fetches node.
+- **GitHub** (`raw.githubusercontent.com`), once a day: a small public file
+  (`events.json`) that says whether a yearly event such as Wrapped is on.
+  Nothing is sent with it. When Wrapped is on and you open it, your yearly
+  summary goes to the page on `thetakanosu.github.io` after the `#` of the
+  address, which browsers never send to any server: the page reads it on
+  your PC.
 
 None of them gets anything that identifies you beyond what any app's
 connection does (your IP address). Opening "Search on Genius" or a link in
@@ -60,6 +68,10 @@ the title, the channel, the playlist's name and the cover. Discord shows that
 on your profile, so **your friends and servers see it**. It talks only to
 the Discord app on your PC. You can turn songs and videos off separately in
 Settings > Discord.
+
+A list you share carries your Discord name, avatar and the artists you play
+most, so your friend sees who shared it. Turn this off in Settings > Privacy
+("Show your name on lists you share").
 
 ## Changes
 
