@@ -481,8 +481,15 @@ mp.register_event("file-loaded", function()
     local count = mp.get_property_number("playlist-count", 0)
     if next_pos <= 0 or next_pos >= count then return end
 
+    -- Once found, prefetch.lua asks yt-dlp for its stream ahead of time.
+    -- resolve() answers at once for a search already done, and joins one
+    -- still running.
     local query = search_query(mp.get_property("playlist/" .. next_pos .. "/filename"))
-    if query and resolved[query] == nil and not pending[query] then
-        resolve(query, entry_title(next_pos), is_audio_list(), function() end)
+    if query then
+        resolve(query, entry_title(next_pos), is_audio_list(), function(id)
+            if type(id) == "string" then
+                mp.commandv("script-message", "ghost-upcoming", tostring(next_pos), watch_url(id))
+            end
+        end)
     end
 end)
