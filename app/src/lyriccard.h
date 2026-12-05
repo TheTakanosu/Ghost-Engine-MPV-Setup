@@ -21,13 +21,13 @@ class ToggleSwitch;
 // 2026-12-05): Spotify's lyrics card, with more say over it. The lines
 // (editable), the background (the cover's colour, the cover blurred, a
 // colour, or a picture of one's own: chosen or pasted, moved, zoomed,
-// blurred and dimmed), the font, its size, colour and alignment, the shape
-// (story, square, 4:5 or any ratio), and who shared it (name and picture).
+// blurred and dimmed, or none: transparent, to paste over anything), the font, its size, colour and alignment, the shape
+// (story, square, 4:5 or 16:9; any ratio was dropped, it looked bad past a point), and who shared it (name and picture).
 // Copied as a picture or saved as a PNG; nothing is sent anywhere.
 namespace lyriccard {
 
-enum class Ground { CoverColour, BlurredCover, Colour, Picture };
-enum class Shape { Story, Square, Portrait, Custom };
+enum class Ground { CoverColour, BlurredCover, Colour, Picture, Transparent };
+enum class Shape { Story, Square, Portrait, Landscape };
 enum class Ink { Auto, Light, Dark };
 
 struct Spec {
@@ -47,7 +47,6 @@ struct Spec {
     Qt::Alignment align = Qt::AlignLeft;
     Ink ink = Ink::Auto;
     Shape shape = Shape::Story;
-    int ratioW = 9, ratioH = 16;   // Shape::Custom
     bool songOnCard = true;  // the cover, title and artist over the lines
     bool mark = true;        // "Ghost Engine" and the ghost at the foot
     QString userName;        // shown at the foot, right, when set
@@ -104,9 +103,6 @@ private:
     QButtonGroup *m_align;
     QComboBox *m_ink;
     QComboBox *m_shape;
-    QWidget *m_ratioRow;
-    QSpinBox *m_ratioW;
-    QSpinBox *m_ratioH;
     ToggleSwitch *m_songOnCard;
     ToggleSwitch *m_mark;
     ToggleSwitch *m_showName;

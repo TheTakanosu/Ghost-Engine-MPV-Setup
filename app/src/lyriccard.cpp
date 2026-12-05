@@ -6,6 +6,7 @@
 
 #include <QAbstractItemView>
 #include <QApplication>
+#include <QBuffer>
 #include <QButtonGroup>
 #include <QClipboard>
 #include <QColorDialog>
@@ -132,11 +133,9 @@ QSize sizeOf(const Spec &spec)
     case Shape::Story: return {kWidth, 1920};
     case Shape::Square: return {kWidth, 1080};
     case Shape::Portrait: return {kWidth, 1350};
-    case Shape::Custom: break;
+    case Shape::Landscape: break;
     }
-    // Any ratio, from a wide banner (3:1) to a tall strip (1:8).
-    const qreal ratio = qBound(1.0 / 3, qreal(qMax(1, spec.ratioH)) / qMax(1, spec.ratioW), 8.0);
-    return {kWidth, int(kWidth * ratio)};
+    return {kWidth, 608};
 }
 
 QImage render(const Spec &spec, qreal scale)
@@ -144,7 +143,7 @@ QImage render(const Spec &spec, qreal scale)
     const QSize full = sizeOf(spec);
     const int height = full.height();
     QImage image((QSizeF(full) * scale).toSize(), QImage::Format_ARGB32_Premultiplied);
-    image.fill(Qt::black);
+    image.fill(spec.ground == Ground::Transparent ? Qt::transparent : Qt::black);
     QPainter p(&image);
     p.setRenderHint(QPainter::Antialiasing);
     p.setRenderHint(QPainter::SmoothPixmapTransform);
@@ -173,9 +172,11 @@ QImage render(const Spec &spec, qreal scale)
         drawPicture(p, all, spec.picture, spec.zoom, spec.pan, spec.blur, scale);
         p.fillRect(all, QColor(0, 0, 0, qBound(0, spec.dim, 80) * 255 / 100));
         break;
+    case Ground::Transparent:
+        break;   // nothing: pasted over a chat or a picture, only the words show
     }
     if (spec.ink == Ink::Light)
-        light = true;
+        light = true;   // (and Automatic on a transparent ground stays white, for dark chats)
     else if (spec.ink == Ink::Dark)
         light = false;
     const QColor ink = light ? QColor(255, 255, 255) : QColor(18, 18, 18);
@@ -184,20 +185,25 @@ QImage render(const Spec &spec, qreal scale)
 
     // Measure first: the song's row, the lines, the foot; then place the
     // block in the middle of what the foot leaves.
-    const qreal textWidth = kWidth - 2 * kMargin;
-    const qreal coverSide = 132;
+    // Everything but the lines is sized to the shape: a 16:9 card kept a
+    // story's margins and rows, and its lines had no room to grow (Batin,
+    // 2026-12-05).
+    const qreal k = qBound(0.5, height / 1350.0, 1.0);
+    const qreal margin = kMargin * k;
+    const qreal textWidth = kWidth - 2 * margin;
+    const qreal coverSide = 132 * k;
     QFont titleFont(QStringLiteral("Segoe UI"));
-    titleFont.setPixelSize(40);
+    titleFont.setPixelSize(int(40 * k));
     titleFont.setWeight(QFont::Bold);
     QFont artistFont(QStringLiteral("Segoe UI"));
-    artistFont.setPixelSize(32);
+    artistFont.setPixelSize(int(32 * k));
     QFont footFont(QStringLiteral("Segoe UI"));
-    footFont.setPixelSize(30);
+    footFont.setPixelSize(int(30 * k));
     footFont.setWeight(QFont::DemiBold);
     const bool user = !spec.userName.isEmpty() || !spec.userPicture.isNull();
-    const qreal songRow = spec.songOnCard ? coverSide + 64 : 0;
-    const qreal footRow = spec.mark || user ? 60 + 56 : 0;
-    const qreal room = height - 2 * kMargin - songRow - footRow;
+    const qreal songRow = spec.songOnCard ? coverSide + 64 * k : 0;
+    const qreal footRow = spec.mark || user ? (60 + 56) * k : 0;
+    const qreal room = height - 2 * margin - songRow - footRow;
 
     const QString words = spec.lines.trimmed();
     const int flags = int(spec.align) | Qt::AlignTop | Qt::TextWordWrap;
@@ -211,19 +217,19 @@ QImage render(const Spec &spec, qreal scale)
             break;
     }
     const qreal block = songRow + used.height();
-    qreal y = qMax<qreal>(kMargin, (height - footRow - block) / 2 - (spec.shape == Shape::Story ? 40 : 0));
+    qreal y = qMax<qreal>(margin, (height - footRow - block) / 2 - (spec.shape == Shape::Story ? 40 : 0));
 
     if (spec.songOnCard) {
         // The song's row follows the lines' alignment.
         const qreal titleWidth = qMax(QFontMetricsF(titleFont).horizontalAdvance(spec.title),
                                       QFontMetricsF(artistFont).horizontalAdvance(spec.artist));
-        const qreal rowWidth = qMin(textWidth, coverSide + 32 + titleWidth);
+        const qreal rowWidth = qMin(textWidth, coverSide + 32 * k + titleWidth);
         const qreal left = spec.align & Qt::AlignHCenter ? (kWidth - rowWidth) / 2
-                         : spec.align & Qt::AlignRight   ? kWidth - kMargin - rowWidth
-                                                         : kMargin;
+                         : spec.align & Qt::AlignRight   ? kWidth - margin - rowWidth
+                                                         : margin;
         const QRectF coverBox(left, y, coverSide, coverSide);
         QPainterPath round;
-        round.addRoundedRect(coverBox, 14, 14);
+        round.addRoundedRect(coverBox, 14 * k, 14 * k);
         p.save();
         p.setClipPath(round);
         if (spec.cover.isNull())
@@ -231,16 +237,16 @@ QImage render(const Spec &spec, qreal scale)
         else
             drawPicture(p, coverBox, spec.cover.toImage(), 1, {}, 0, scale);
         p.restore();
-        const qreal textLeft = coverBox.right() + 32;
-        const qreal textRight = qMin<qreal>(kWidth - kMargin, left + rowWidth);
-        const QRectF titleBox(textLeft, y + 22, textRight - textLeft, 52);
+        const qreal textLeft = coverBox.right() + 32 * k;
+        const qreal textRight = qMin<qreal>(kWidth - margin, left + rowWidth);
+        const QRectF titleBox(textLeft, y + 22 * k, textRight - textLeft, 52 * k);
         p.setFont(titleFont);
         p.setPen(ink);
         p.drawText(titleBox, Qt::AlignLeft | Qt::AlignVCenter,
                    QFontMetricsF(titleFont).elidedText(spec.title, Qt::ElideRight, titleBox.width()));
         p.setFont(artistFont);
         p.setPen(soft);
-        const QRectF artistBox(textLeft, titleBox.bottom() + 4, titleBox.width(), 44);
+        const QRectF artistBox(textLeft, titleBox.bottom() + 4 * k, titleBox.width(), 44 * k);
         p.drawText(artistBox, Qt::AlignLeft | Qt::AlignVCenter,
                    QFontMetricsF(artistFont).elidedText(spec.artist, Qt::ElideRight, artistBox.width()));
         y += songRow;
@@ -248,42 +254,42 @@ QImage render(const Spec &spec, qreal scale)
 
     p.setFont(lineFont);
     p.setPen(ink);
-    p.drawText(QRectF(kMargin, y, textWidth, used.height() + 4), flags, words);
+    p.drawText(QRectF(margin, y, textWidth, used.height() + 4), flags, words);
 
     // The foot: the mark, and who shared it. Alone, the mark follows the
     // lines' alignment; with a name it is on the left and the name right.
-    const qreal footSide = 46;
-    const qreal footTop = height - kMargin - footSide;
+    const qreal footSide = 46 * k;
+    const qreal footTop = height - margin - footSide;
     QColor shadow = ink;
     shadow.setAlphaF(0.25);
     if (spec.mark) {
         const QString name = QStringLiteral("Ghost Engine");
         const qreal nameWidth = QFontMetricsF(footFont).horizontalAdvance(name);
-        const qreal total = footSide + 14 + nameWidth;
-        const qreal left = user ? kMargin
+        const qreal total = footSide + 14 * k + nameWidth;
+        const qreal left = user ? margin
                          : spec.align & Qt::AlignHCenter ? (kWidth - total) / 2
-                         : spec.align & Qt::AlignRight   ? kWidth - kMargin - total
-                                                         : kMargin;
+                         : spec.align & Qt::AlignRight   ? kWidth - margin - total
+                                                         : margin;
         icons::paintGhost(p, QRectF(left, footTop, footSide, footSide), soft, shadow);
         p.setFont(footFont);
         p.setPen(soft);
-        p.drawText(QRectF(left + footSide + 14, footTop, nameWidth + 4, footSide), Qt::AlignLeft | Qt::AlignVCenter, name);
+        p.drawText(QRectF(left + footSide + 14 * k, footTop, nameWidth + 4, footSide), Qt::AlignLeft | Qt::AlignVCenter, name);
     }
     if (user) {
         const qreal nameWidth = spec.userName.isEmpty() ? 0
             : qMin<qreal>(QFontMetricsF(footFont).horizontalAdvance(spec.userName), textWidth / 2);
         const bool picture = !spec.userPicture.isNull();
-        const qreal total = nameWidth + (picture ? footSide + (nameWidth > 0 ? 14 : 0) : 0);
-        const qreal left = spec.mark ? kWidth - kMargin - total
+        const qreal total = nameWidth + (picture ? footSide + (nameWidth > 0 ? 14 * k : 0) : 0);
+        const qreal left = spec.mark ? kWidth - margin - total
                          : spec.align & Qt::AlignHCenter ? (kWidth - total) / 2
-                         : spec.align & Qt::AlignRight   ? kWidth - kMargin - total
-                                                         : kMargin;
+                         : spec.align & Qt::AlignRight   ? kWidth - margin - total
+                                                         : margin;
         if (picture)
             p.drawPixmap(QRectF(left, footTop, footSide, footSide), roundPicture(spec.userPicture, 138), QRectF(0, 0, 138, 138));
         if (nameWidth > 0) {
             p.setFont(footFont);
             p.setPen(soft);
-            p.drawText(QRectF(left + (picture ? footSide + 14 : 0), footTop, nameWidth + 4, footSide),
+            p.drawText(QRectF(left + (picture ? footSide + 14 * k : 0), footTop, nameWidth + 4, footSide),
                        Qt::AlignLeft | Qt::AlignVCenter,
                        QFontMetricsF(footFont).elidedText(spec.userName, Qt::ElideRight, nameWidth + 2));
         }
@@ -332,6 +338,15 @@ protected:
         QPainterPath round;
         round.addRoundedRect(box, 14, 14);
         p.setClipPath(round);
+        if (image.hasAlphaChannel()) {
+            // A transparent card shows on the usual checks.
+            const int cell = 10;
+            for (int y = int(box.top()); y < box.bottom(); y += cell)
+                for (int x = int(box.left()); x < box.right(); x += cell)
+                    p.fillRect(QRect(x, y, cell, cell),
+                               ((x - int(box.left())) / cell + (y - int(box.top())) / cell) % 2 ? QColor(70, 70, 74)
+                                                                                               : QColor(52, 52, 56));
+        }
         p.drawImage(box, image);
     }
     void mousePressEvent(QMouseEvent *event) override
@@ -429,7 +444,9 @@ LyricCardDialog::LyricCardDialog(const QString &lines, const QString &title, con
     m_spec.cover = cover;
     // The last look chosen, kept (not a picture of one's own).
     const QSettings settings;
-    m_spec.ground = Ground(qBound(0, settings.value("lyriccard/ground", 0).toInt(), 2));
+    m_spec.ground = Ground(qBound(0, settings.value("lyriccard/ground", 0).toInt(), 4));
+    if (m_spec.ground == Ground::Picture)
+        m_spec.ground = Ground::CoverColour;
     m_spec.colour = QColor(settings.value("lyriccard/colour", QStringLiteral("#3a2a6e")).toString());
     m_spec.font = QFont(settings.value("lyriccard/font", QStringLiteral("Segoe UI")).toString());
     m_spec.font.setWeight(settings.value("lyriccard/bold", true).toBool() ? QFont::Bold : QFont::Normal);
@@ -438,8 +455,6 @@ LyricCardDialog::LyricCardDialog(const QString &lines, const QString &title, con
     const int align = settings.value("lyriccard/align", 0).toInt();
     m_spec.ink = Ink(qBound(0, settings.value("lyriccard/ink", 0).toInt(), 2));
     m_spec.shape = Shape(qBound(0, settings.value("lyriccard/shape", 0).toInt(), 3));
-    m_spec.ratioW = settings.value("lyriccard/ratioW", 9).toInt();
-    m_spec.ratioH = settings.value("lyriccard/ratioH", 16).toInt();
     m_spec.songOnCard = settings.value("lyriccard/song", true).toBool();
     m_spec.mark = settings.value("lyriccard/mark", true).toBool();
     m_spec.blur = settings.value("lyriccard/blur", 60).toInt();
@@ -476,7 +491,7 @@ LyricCardDialog::LyricCardDialog(const QString &lines, const QString &title, con
 
     m_ground = new QComboBox;
     m_ground->addItems({QStringLiteral("The cover's colour"), QStringLiteral("The cover, blurred"),
-                        QStringLiteral("A colour..."), QStringLiteral("A picture...")});
+                        QStringLiteral("A colour..."), QStringLiteral("A picture..."), QStringLiteral("Transparent")});
     m_ground->setCurrentIndex(int(m_spec.ground));
     m_lastGround = int(m_spec.ground);
 
@@ -555,24 +570,8 @@ LyricCardDialog::LyricCardDialog(const QString &lines, const QString &title, con
 
     m_shape = new QComboBox;
     m_shape->addItems({QStringLiteral("Story  9:16"), QStringLiteral("Square  1:1"), QStringLiteral("Post  4:5"),
-                       QStringLiteral("Custom...")});
+                       QStringLiteral("Wide  16:9")});
     m_shape->setCurrentIndex(int(m_spec.shape));
-    m_ratioW = new QSpinBox;
-    m_ratioH = new QSpinBox;
-    for (QSpinBox *spin : {m_ratioW, m_ratioH}) {
-        spin->setRange(1, 99);
-        spin->setFixedWidth(76);
-    }
-    m_ratioW->setValue(m_spec.ratioW);
-    m_ratioH->setValue(m_spec.ratioH);
-    m_ratioRow = new QWidget;
-    auto *ratioBox = new QHBoxLayout(m_ratioRow);
-    ratioBox->setContentsMargins(0, 0, 0, 0);
-    ratioBox->addWidget(m_ratioW);
-    ratioBox->addWidget(rowLabel(QStringLiteral(":")));
-    ratioBox->addWidget(m_ratioH);
-    ratioBox->addWidget(rowLabel(QStringLiteral("width : height, from 3:1 to 1:8")), 1);
-
     m_songOnCard = new ToggleSwitch;
     m_songOnCard->setChecked(m_spec.songOnCard);
     m_mark = new ToggleSwitch;
@@ -614,7 +613,6 @@ LyricCardDialog::LyricCardDialog(const QString &lines, const QString &title, con
     addRow(QStringLiteral("Align"), {left, centre, right});
     add(QStringLiteral("Text colour"), m_ink);
     add(QStringLiteral("Shape"), m_shape);
-    add(QString(), m_ratioRow);
     add(QString(), switchRow(QStringLiteral("Show the song (cover, title, artist)"), m_songOnCard));
     add(QString(), switchRow(QStringLiteral("Ghost Engine at the bottom"), m_mark));
     auto *nameRow = switchRow(QStringLiteral("Your name") + (shownName.isEmpty() ? QString() : QStringLiteral("  (") + shownName + ')'),
@@ -693,8 +691,6 @@ LyricCardDialog::LyricCardDialog(const QString &lines, const QString &title, con
     connect(m_font, &QComboBox::currentIndexChanged, this, &LyricCardDialog::refresh);
     connect(m_ink, &QComboBox::currentIndexChanged, this, &LyricCardDialog::refresh);
     connect(m_shape, &QComboBox::currentIndexChanged, this, &LyricCardDialog::refresh);
-    for (QSpinBox *spin : {m_ratioW, m_ratioH})
-        connect(spin, &QSpinBox::valueChanged, this, &LyricCardDialog::refresh);
     connect(m_align, &QButtonGroup::idClicked, this, &LyricCardDialog::refresh);
     connect(m_ground, &QComboBox::activated, this, [this](int index) {
         if (index == int(Ground::Colour)) {
@@ -851,8 +847,6 @@ void LyricCardDialog::readControls()
     m_spec.align = align == 1 ? Qt::AlignHCenter : align == 2 ? Qt::AlignRight : Qt::AlignLeft;
     m_spec.ink = Ink(m_ink->currentIndex());
     m_spec.shape = Shape(m_shape->currentIndex());
-    m_spec.ratioW = m_ratioW->value();
-    m_spec.ratioH = m_ratioH->value();
     m_spec.songOnCard = m_songOnCard->isChecked();
     m_spec.mark = m_mark->isChecked();
     m_spec.blur = m_blur->value();
@@ -878,7 +872,6 @@ void LyricCardDialog::showPictureControls()
 {
     m_pictureRow->setVisible(m_spec.ground == Ground::Picture);
     m_blurRow->setVisible(m_spec.ground == Ground::Picture || m_spec.ground == Ground::BlurredCover);
-    m_ratioRow->setVisible(m_spec.shape == Shape::Custom);
 }
 
 void LyricCardDialog::save()
@@ -894,8 +887,6 @@ void LyricCardDialog::save()
     settings.setValue("lyriccard/align", m_align->checkedId());
     settings.setValue("lyriccard/ink", int(m_spec.ink));
     settings.setValue("lyriccard/shape", int(m_spec.shape));
-    settings.setValue("lyriccard/ratioW", m_spec.ratioW);
-    settings.setValue("lyriccard/ratioH", m_spec.ratioH);
     settings.setValue("lyriccard/song", m_spec.songOnCard);
     settings.setValue("lyriccard/mark", m_spec.mark);
     settings.setValue("lyriccard/name", m_showName->isChecked());
@@ -908,7 +899,18 @@ void LyricCardDialog::copyPicture()
 {
     readControls();
     save();
-    QApplication::clipboard()->setImage(lyriccard::render(m_spec));
+    // As a PNG too: a transparent card keeps its see-through ground only
+    // that way (the plain bitmap Windows hands most apps has none).
+    const QImage image = lyriccard::render(m_spec);
+    QByteArray png;
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    auto *data = new QMimeData;
+    data->setImageData(image);
+    data->setData(QStringLiteral("PNG"), png);
+    data->setData(QStringLiteral("image/png"), png);
+    QApplication::clipboard()->setMimeData(data);
     m_note->setText(QStringLiteral("Copied: paste it into a chat or a story."));
 }
 
