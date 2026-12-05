@@ -580,6 +580,9 @@ const QList<QPair<QString, QStringList>> &allNotes()
             "The mpv window for song lists is off again: since 1.3.3 it came on by itself from the app's second start. Turn it on in Settings > Player if you want it.",
             "Discord Rich Presence starts on its own after setup, with no need to run ghost_rpc.bat: it finds the Python that has what it needs, and installs that if it is missing.",
         }},
+        {QStringLiteral("1.7.3"), {
+            "The video page shows the channel, its followers, the views, the date and the description again for videos that came out empty (often recent streams), (it happened when the app was started with Windows, among other ways). If YouTube does not answer at once, the page asks again by itself.",
+        }},
     };
     return notes;
 }
