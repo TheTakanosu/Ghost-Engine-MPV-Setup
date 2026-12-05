@@ -51,6 +51,8 @@ private:
 
     QNetworkAccessManager m_net;
     QHash<QString, ArtistInfo> m_known;
+    QStringList m_recent;   // m_known's keys, oldest first
+    static constexpr int kKeptArtists = 12;
     QSet<QString> m_asking;
 };
 

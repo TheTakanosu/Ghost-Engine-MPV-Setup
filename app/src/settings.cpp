@@ -1268,6 +1268,15 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
     addRow(privacyRows, "Private session",
            "Until you turn it off or close Ghost Engine: nothing goes to your history or top songs, and Discord shows nothing.",
            m_private);
+    // Shared lists say who shared them ("Shared by srew"); off, they go
+    // without a name (Batin, 2026-12-05).
+    m_shareName = new ToggleSwitch;
+    addRow(privacyRows, "Show your name on lists you share",
+           "Off: a list you share arrives without \"Shared by\", your picture or the artists you play most.", m_shareName);
+    connect(m_shareName, &QAbstractButton::toggled, this, [this](bool on) {
+        if (!m_loading)
+            QSettings().setValue("share/showName", on);
+    });
     connect(m_private, &QAbstractButton::toggled, this, [this](bool on) {
         if (!m_loading && onPrivateChanged)
             onPrivateChanged(on);
@@ -1484,6 +1493,7 @@ void SettingsPage::load()
     m_startup->setChecked(QSettings(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"),
                                     QSettings::NativeFormat).contains(QStringLiteral("Ghost Engine")));
     m_presenceVideos->setChecked(settings.value("presence/videos", true).toBool());
+    m_shareName->setChecked(settings.value("share/showName", true).toBool());
     m_offlineQuality->setCurrentIndex(qMax(0, m_offlineQuality->findData(settings.value("offline/quality").toString())));
     m_zoom->setZoom(theme::zoom());
     // The level whose three values mpv.conf has; values set by hand show as such.

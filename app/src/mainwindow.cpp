@@ -4329,13 +4329,16 @@ void MainWindow::shareList(int index)
     const QString tag = QStringLiteral("#GHOST_SHARED:") + QString::fromUtf8(QJsonDocument(who).toJson(QJsonDocument::Compact));
 
     // After the header (#EXTM3U, #PLAYLIST:, #GHOST_AUDIO): #GHOST_AUDIO is
-    // looked for in the first bytes only.
+    // looked for in the first bytes only. Not at all when the user keeps
+    // their name off shared lists (Settings > Privacy).
+    const bool signName = QSettings().value("share/showName", true).toBool();
     int at = 0;
     while (at < lines.size() && lines[at].trimmed().startsWith('#') &&
            !lines[at].trimmed().startsWith(QStringLiteral("#EXTINF")) &&
            !lines[at].trimmed().startsWith(QStringLiteral("#GHOST_ADDED")))
         ++at;
-    lines.insert(at, tag);
+    if (signName)
+        lines.insert(at, tag);
 
     static const QRegularExpression forbidden(QStringLiteral(R"([\\/:*?"<>|]+)"));
     QString clean = all[index].name;

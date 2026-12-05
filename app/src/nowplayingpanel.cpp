@@ -160,6 +160,13 @@ void ArtistLookup::fetchPage(const QString &key, const QString &browseId)
         }
         m_known.insert(key, info);
         m_asking.remove(key);
+        // Only the last few artists are kept: each held its photo for the
+        // whole session, and a long list's worth of them made most of the
+        // app's 200 MB (Batin, 2026-12-05). One played again is asked again.
+        m_recent.removeAll(key);
+        m_recent.append(key);
+        while (m_recent.size() > kKeptArtists)
+            m_known.remove(m_recent.takeFirst());
         emit ready(key);
         if (photo.isEmpty())
             return;
@@ -168,6 +175,10 @@ void ArtistLookup::fetchPage(const QString &key, const QString &browseId)
             image->deleteLater();
             QPixmap picture;
             if (picture.loadFromData(image->readAll()) && m_known.contains(key)) {
+                // No wider than the panel ever draws it (340 px at 160 %
+                // zoom on a 1.5x screen is about 820).
+                if (picture.width() > 820)
+                    picture = picture.scaledToWidth(820, Qt::SmoothTransformation);
                 m_known[key].photo = picture;
                 emit ready(key);
             }
@@ -674,11 +685,15 @@ void NowPlayingPanel::setArtist(const ArtistInfo *artist)
     m_artistName->setText(artist->name);
     // An artist's page gives its monthly audience; a small artist's only
     // its subscribers, which read as a YouTube channel's under "About the
-    // artist" (Batin, 2026-12-05): an artist shows listeners or nothing.
-    const bool subscribers = artist->audience.contains(QLatin1String("subscriber"), Qt::CaseInsensitive);
-    const bool shown = !artist->audience.isEmpty() && (m_channelMode || !subscribers);
-    m_artistAudience->setText(shown ? artist->audience : QString());
-    m_artistAudience->setVisible(shown);
+    // artist" (Batin, 2026-12-05). They are the artist's followers on
+    // YouTube Music, and said so; a channel keeps "subscribers".
+    QString audience = artist->audience;
+    if (!m_channelMode) {
+        audience.replace(QLatin1String("subscribers"), QLatin1String("followers"), Qt::CaseInsensitive);
+        audience.replace(QLatin1String("subscriber"), QLatin1String("follower"), Qt::CaseInsensitive);
+    }
+    m_artistAudience->setText(audience);
+    m_artistAudience->setVisible(!audience.isEmpty());
     // The start of the biography; the rest is on YouTube Music.
     QString about = artist->about;
     if (about.size() > 260) {

@@ -146,6 +146,7 @@ private:
     QComboBox *m_usage = nullptr;
     ToggleSwitch *m_island = nullptr;
     ToggleSwitch *m_presenceVideos;
+    ToggleSwitch *m_shareName;
     QLabel *m_confPath;
     QComboBox *m_offlineQuality;
     QLabel *m_offlineUsed;
