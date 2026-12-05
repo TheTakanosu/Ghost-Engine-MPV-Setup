@@ -542,7 +542,9 @@ private:
     QString m_listenPath;
     double m_listenLast = 0;
     double m_listenSeconds = 0;
-    bool m_listenVideo = false;   // what m_listenSeconds were of
+    bool m_listenVideo = false;
+    QTimer m_openingWatch;   // a song still not open: is YouTube reachable at all?
+    bool m_dnsWarned = false;   // what m_listenSeconds were of
     bool m_listenCounted = false;
     Lyrics m_lyrics;                 // the playing song's, once found
     bool m_panelOpen = true;

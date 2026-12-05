@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include <QHostInfo>
 #include "wrapped.h"
 
 #include "equalizer.h"
@@ -1817,7 +1818,31 @@ MainWindow::MainWindow()
                   20000);
     });
     connect(&m_mpv, &MpvClient::fileFailed, this, &MainWindow::songFailed);
+    // A song that has not opened after 20 s: when YouTube's address cannot
+    // even be found, nothing would ever say so. Seen with Proton VPN on and
+    // a DNS tool (the user's tunnel) sending youtube.com to its own resolver,
+    // which stopped answering: every song stayed at "--:--" (2026-12-05).
+    m_openingWatch.setSingleShot(true);
+    m_openingWatch.setInterval(20000);
+    connect(&m_openingWatch, &QTimer::timeout, this, [this] {
+        if (!m_mpv.connected() || m_mpv.property("time-pos").isValid() || m_dnsWarned)
+            return;
+        QHostInfo::lookupHost(QStringLiteral("music.youtube.com"), this, [this](const QHostInfo &info) {
+            if (info.error() == QHostInfo::NoError || m_dnsWarned)
+                return;
+            m_dnsWarned = true;
+            playLog(QStringLiteral("music.youtube.com not resolved: %1").arg(info.errorString()));
+            toast(QStringLiteral("YouTube can't be reached: this connection can't find its address.\n"
+                                 "A VPN, or a tool that changes DNS for YouTube, is probably in the way."), 20000);
+        });
+    });
+    connect(&m_mpv, &MpvClient::propertyChanged, this, [this](const QString &name) {
+        if (name == QLatin1String("path") && !m_mpv.property("path").toString().isEmpty())
+            m_openingWatch.start();
+    });
     connect(&m_mpv, &MpvClient::fileLoaded, this, [this] {
+        m_openingWatch.stop();
+        m_dnsWarned = false;   // it works again: said again if it stops
         // Started with no sound device (a monitor's speakers asleep, a
         // headset off), mpv plays into nothing rather than ending every song
         // at once (--audio-fallback-to-null), and keeps that for the songs
