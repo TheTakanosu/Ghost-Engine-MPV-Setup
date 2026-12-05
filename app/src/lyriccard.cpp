@@ -785,15 +785,21 @@ LyricCardDialog::LyricCardDialog(const QString &lines, const QString &title, con
             m_note->setText(QStringLiteral("No picture on the clipboard: copy one (right-click > Copy image) first."));
     });
     m_preview->onDrag = [this](const QPointF &moved) {
-        // Dragged as far as the picture can go: its room each way grows with
-        // the zoom, so a step moves it less when zoomed out.
-        const qreal reach = 2.0 / qMax<qreal>(0.2, m_spec.zoom - 0.8);
-        m_spec.pan = QPointF(qBound(-1.0, m_spec.pan.x() - moved.x() * reach, 1.0),
-                             qBound(-1.0, m_spec.pan.y() - moved.y() * reach, 1.0));
+        // The picture follows the pointer one to one: the distance dragged
+        // on the card over the room the picture has to move that way.
+        if (m_spec.picture.isNull())
+            return;
+        const QSizeF card = sizeOf(m_spec);
+        const QSizeF source = m_spec.picture.size();
+        const qreal scale = qMax(card.width() / source.width(), card.height() / source.height()) * qMax<qreal>(1, m_spec.zoom);
+        const QSizeF room = (source * scale - card) / 2;
+        const auto step = [](qreal pixels, qreal space) { return space > 0.5 ? pixels / space : 0.0; };
+        m_spec.pan = QPointF(qBound(-1.0, m_spec.pan.x() - step(moved.x() * card.width(), room.width()), 1.0),
+                             qBound(-1.0, m_spec.pan.y() - step(moved.y() * card.height(), room.height()), 1.0));
         refresh();
     };
     m_preview->onWheel = [this](int steps) {
-        m_spec.zoom = qBound(1.0, m_spec.zoom * (steps > 0 ? 1.1 : 1 / 1.1), 4.0);
+        m_spec.zoom = qBound(1.0, m_spec.zoom * (steps > 0 ? 1.06 : 1 / 1.06), 4.0);
         refresh();
     };
     connect(copy, &QPushButton::clicked, this, &LyricCardDialog::copyPicture);
