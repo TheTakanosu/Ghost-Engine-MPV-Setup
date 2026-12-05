@@ -1788,6 +1788,24 @@ MainWindow::MainWindow()
     });
 
     qApp->installEventFilter(this);
+    // Closing the app crashed it (GhostEngine-crash.txt, 1.6.0, twice on
+    // 2026-12-02): the window's children go one by one, and a yt-dlp still
+    // running for the song's details told the right panel, already gone,
+    // that it had finished; the player's pipe, closed on the way out, said
+    // so to slots of a window half taken apart. Before anything is taken
+    // down, nothing in the app hears from those any more, and the helpers
+    // still running are stopped.
+    connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
+        QList<QProcess *> helpers = findChildren<QProcess *>();
+        helpers += m_resolver.findChildren<QProcess *>();
+        helpers += m_offline.findChildren<QProcess *>();
+        for (QProcess *process : std::as_const(helpers)) {
+            process->disconnect();
+            if (process->state() != QProcess::NotRunning)
+                process->kill();
+        }
+        m_mpv.disconnect();
+    });
     icons::setSkipSeconds(QSettings().value("playback/seekStep", 10).toInt());
     for (auto [keys, step] : {std::pair{QKeySequence::ZoomIn, 0.1}, std::pair{QKeySequence::ZoomOut, -0.1}}) {
         auto *shortcut = new QShortcut(keys, this);
