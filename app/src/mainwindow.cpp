@@ -1305,6 +1305,7 @@ MainWindow::MainWindow()
     m_settings->onRemoveDownloads = [this] { m_offline.removeAll(); };
     m_settings->onShowShortcuts = [this] { showShortcuts(); };
     m_settings->onQuit = [this] { quitForReal(); };
+    m_searchPage->onImportSubscriptions = [this] { importSubscriptions(); };
     // To a player already open too: its next video asks yt-dlp for these
     // and shows the first it has.
     m_settings->onSubtitlesChanged = [this](bool on, const QStringList &languages) {
@@ -6000,6 +6001,113 @@ void MainWindow::setFollowing(const QString &channelId, const QString &name, boo
         });
 }
 
+void MainWindow::importSubscriptions()
+{
+    // The channels someone follows on YouTube, from Google Takeout's
+    // subscriptions.csv (Batin, 2026-12-05): no sign-in, nothing of theirs
+    // read by the app on its own.
+    QMessageBox ask(QMessageBox::Information, QStringLiteral("Import your YouTube subscriptions"),
+                    QStringLiteral("YouTube gives you your subscriptions as a file:\n\n"
+                                   "1. On Google Takeout, press \"Deselect all\", then tick \"YouTube and YouTube Music\".\n"
+                                   "2. Under \"All YouTube data included\", keep only \"subscriptions\".\n"
+                                   "3. Make the export, download it and unzip it.\n"
+                                   "4. Pick subscriptions.csv here."),
+                    QMessageBox::Cancel, this);
+    QPushButton *open = ask.addButton(QStringLiteral("Open Google Takeout"), QMessageBox::ActionRole);
+    QPushButton *pick = ask.addButton(QStringLiteral("Pick the file..."), QMessageBox::AcceptRole);
+    ask.setDefaultButton(pick);
+    ask.exec();
+    if (ask.clickedButton() == open) {
+        QDesktopServices::openUrl(QUrl(QStringLiteral("https://takeout.google.com/")));
+        return;
+    }
+    if (ask.clickedButton() != pick)
+        return;
+    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("subscriptions.csv"),
+                                                      QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
+                                                      QStringLiteral("Subscriptions (*.csv)"));
+    if (path.isEmpty())
+        return;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        toast(QStringLiteral("That file couldn't be read."));
+        return;
+    }
+    // "Channel Id,Channel Url,Channel Title", a title in quotes when it has
+    // a comma (and a quote doubled inside it).
+    const auto fields = [](const QString &line) {
+        QStringList out;
+        QString cell;
+        bool quoted = false;
+        for (int i = 0; i < line.size(); ++i) {
+            const QChar c = line.at(i);
+            if (quoted) {
+                if (c == QLatin1Char('"') && i + 1 < line.size() && line.at(i + 1) == QLatin1Char('"')) {
+                    cell += c;
+                    ++i;
+                } else if (c == QLatin1Char('"')) {
+                    quoted = false;
+                } else {
+                    cell += c;
+                }
+            } else if (c == QLatin1Char('"')) {
+                quoted = true;
+            } else if (c == QLatin1Char(',')) {
+                out << cell;
+                cell.clear();
+            } else {
+                cell += c;
+            }
+        }
+        out << cell;
+        return out;
+    };
+    QList<QPair<QString, QString>> found;
+    QSet<QString> seen;
+    const QString text = QString::fromUtf8(file.readAll());
+    for (const QString &line : text.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        const QStringList cells = fields(line.trimmed());
+        const QString id = cells.value(0).trimmed();
+        if (!id.startsWith(QLatin1String("UC")) || id.size() != 24 || seen.contains(id))
+            continue;   // the header, or not a channel
+        seen.insert(id);
+        found.append({id, cells.value(2).trimmed().isEmpty() ? id : cells.value(2).trimmed()});
+    }
+    if (found.isEmpty()) {
+        toast(QStringLiteral("No channels in that file. It should be subscriptions.csv from Google Takeout."));
+        return;
+    }
+    QStringList lines;
+    QSet<QString> already;
+    for (const auto &[id, name] : following()) {
+        lines << id + '\t' + name;
+        already.insert(id);
+    }
+    int added = 0;
+    for (const auto &[id, name] : std::as_const(found))
+        if (!already.contains(id)) {
+            lines << id + '\t' + name;
+            ++added;
+        }
+    if (added == 0) {
+        toast(QStringLiteral("You follow all %1 of them already.").arg(found.size()));
+        return;
+    }
+    if (QMessageBox::question(this, QStringLiteral("Import your YouTube subscriptions"),
+                              QStringLiteral("Follow %1 channel%2 from this file?%3")
+                                  .arg(added)
+                                  .arg(added == 1 ? QString() : QStringLiteral("s"))
+                                  .arg(found.size() > added ? QStringLiteral(" (%1 you follow already.)").arg(found.size() - added)
+                                                            : QString()),
+                              QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Yes) != QMessageBox::Yes)
+        return;
+    QSettings().setValue("youtube/following", lines);
+    fillYouTubeSidebar();
+    updateFollowButton();
+    toast(QStringLiteral("Following %1 more channel%2").arg(added).arg(added == 1 ? QString() : QStringLiteral("s")));
+    showFollowing();
+}
+
 void MainWindow::showFollowing(const QString &onlyChannel)
 {
     static bool tied = false;
@@ -6029,8 +6137,11 @@ void MainWindow::showFollowing(const QString &onlyChannel)
                 title = c.second;
         }
     if (channels.isEmpty()) {
-        m_searchPage->showVideos("Following: no channels yet. Play a video, then press Follow on its channel card "
-                                 "(right panel), or right-click a video.", {});
+        m_searchPage->showVideos(QStringLiteral("Following: no channels yet. Play a video, then press Follow on its channel "
+                                                "card (right panel), or right-click a video. Or <a href=\"import-subscriptions\" "
+                                                "style=\"color: %1;\">import your YouTube subscriptions</a>.")
+                                     .arg(theme::accentText().name()),
+                                 {});
         return;
     }
     m_searchPage->showVideos(title + QStringLiteral(": loading..."), {});
@@ -6045,13 +6156,17 @@ void MainWindow::showFollowing(const QString &onlyChannel)
         if (serial != m_followSerial || --*waiting > 0)
             return;
         std::stable_sort(all->begin(), all->end(), [](const ytmusic::Item &a, const ytmusic::Item &b) { return a.published > b.published; });
+        QString shown = title;
+        if (onlyChannel.isEmpty())
+            shown += QStringLiteral("  ·  <a href=\"import-subscriptions\" style=\"color: %1;\">Import your YouTube "
+                                    "subscriptions</a>").arg(theme::accentText().name());
         if (all->isEmpty() && m_ytClient.unreachable()) {
             m_followWaiting = onlyChannel;
-            m_searchPage->showVideos(title + QStringLiteral(": can't reach YouTube right now. This fills in by itself "
+            m_searchPage->showVideos(shown + QStringLiteral(": can't reach YouTube right now. This fills in by itself "
                                                             "when the connection is back."), {});
             return;
         }
-        m_searchPage->showVideos(title, *all);
+        m_searchPage->showVideos(shown, *all);
     };
     for (const auto &[id, name] : channels) {
         const QString channelId = id, channelName = name;

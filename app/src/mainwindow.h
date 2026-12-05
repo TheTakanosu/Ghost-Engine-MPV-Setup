@@ -264,6 +264,7 @@ private:
     bool follows(const QString &channelId) const;
     void setFollowing(const QString &channelId, const QString &name, bool on);
     void showFollowing(const QString &onlyChannel = QString());
+    void importSubscriptions();   // Google Takeout's subscriptions.csv into Following
     void updateFollowButton();
     int m_followSerial = 0;
     std::optional<QString> m_followWaiting;   // Following came empty for want of a network: shown again when it is back

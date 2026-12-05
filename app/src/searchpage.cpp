@@ -465,7 +465,12 @@ SearchPage::SearchPage(ThumbnailCache &covers, QWidget *parent) : QWidget(parent
     m_homeStatus->setObjectName("heroInfo");
     m_homeStatus->setWordWrap(true);
     m_homeStatus->setContentsMargins(8, 0, 0, 0);
-    connect(m_homeStatus, &QLabel::linkActivated, this, [this] {
+    connect(m_homeStatus, &QLabel::linkActivated, this, [this](const QString &link) {
+        if (link == QLatin1String("import-subscriptions")) {
+            if (onImportSubscriptions)
+                onImportSubscriptions();
+            return;
+        }
         m_homeStatus->hide();
         if (!refreshHome())
             fillHome(true);

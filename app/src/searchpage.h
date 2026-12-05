@@ -78,6 +78,7 @@ public:
     bool refreshHome();
     // These videos in the home's grid under a title (the History), until a
     // chip or the home is picked again.
+    std::function<void()> onImportSubscriptions;   // the "Import your YouTube subscriptions" link on Following
     void showVideos(const QString &title, const QVector<ytmusic::Item> &items);
     // Whether the videos shown are the list showVideos gave this title (the
     // History page, for "Remove from history"); its scroll, to shown again
