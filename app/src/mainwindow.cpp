@@ -73,6 +73,10 @@
 #include <QClipboard>
 #include <QMimeData>
 #include <QJsonArray>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QUrlQuery>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
@@ -101,6 +105,18 @@
 #include <psapi.h>
 #include <tlhelp32.h>
 #include <dwmapi.h>
+
+namespace {
+// SponsorBlock's names, as a sentence says them.
+QString sponsorName(const QString &category)
+{
+    static const QHash<QString, QString> names{
+        {"sponsor", "sponsor"}, {"selfpromo", "self-promotion"}, {"interaction", "reminder to subscribe"},
+        {"intro", "intro"}, {"outro", "outro"}, {"preview", "preview"}, {"music_offtopic", "non-music part"},
+    };
+    return names.value(category, category);
+}
+} // namespace
 
 namespace {
 
@@ -1341,6 +1357,10 @@ MainWindow::MainWindow()
     m_applyPresence = applyPresence;
     m_settings->onPrivateChanged = [this](bool on) { setPrivateSession(on); };
     m_settings->onPresenceChanged = [applyPresence](bool, bool) { applyPresence(); };
+    m_settings->onSponsorChanged = [this] {
+        m_sbId.clear();   // asked again for the video playing, with the new choice
+        sponsorCheck();
+    };
     m_settings->onRecommendedChanged = [this] {
         updateRecCard();
         if (QSettings().value("recommended/shown", true).toBool() && m_recBox && m_recBox->isHidden())
@@ -1433,6 +1453,23 @@ MainWindow::MainWindow()
         toast("Sleep timer: paused");
     });
     // "End of this song": paused as the next one starts.
+    // SponsorBlock: the parts of each new video, and the note when one is skipped.
+    connect(&m_mpv, &MpvClient::propertyChanged, this, [this](const QString &name) {
+        if (name == "path" || name == "user-data/ghost/source" || name == "user-data/ghost/audio") {
+            sponsorCheck();
+        } else if (name == "user-data/ghost/skipped") {
+            const QJsonObject s = QJsonDocument::fromJson(m_mpv.property("user-data/ghost/skipped").toString().toUtf8()).object();
+            if (s.isEmpty())
+                return;
+            const double start = s.value("start").toDouble();
+            const int n = s.value("n").toInt();
+            toastWithAction(QStringLiteral("Skipped ") + sponsorName(s.value("category").toString()), QStringLiteral("Undo"),
+                            [this, start, n] {
+                                m_mpv.setProperty("user-data/ghost/skip-undo",
+                                                  QString::number(start, 'f', 3) + QLatin1Char('|') + QString::number(n));
+                            });
+        }
+    });
     connect(&m_mpv, &MpvClient::propertyChanged, this, [this](const QString &name) {
         if (!m_sleepAtSongEnd || (name != "path" && name != "playlist-pos"))
             return;
@@ -7305,7 +7342,16 @@ void MainWindow::toast(const QString &text, int ms)
         m_toast->setAlignment(Qt::AlignCenter);
         m_toastTimer.setSingleShot(true);
         connect(&m_toastTimer, &QTimer::timeout, m_toast, &QWidget::hide);
+        connect(m_toast, &QLabel::linkActivated, this, [this] {
+            const auto action = m_toastAction;
+            m_toastAction = nullptr;
+            m_toast->hide();
+            if (action)
+                action();
+        });
     }
+    m_toastAction = nullptr;
+    m_toast->setTextFormat(Qt::PlainText);
     m_toast->setText(text);
     m_toast->adjustSize();
     m_toast->resize(m_toast->width() + 36, m_toast->height() + 16);
@@ -7313,6 +7359,108 @@ void MainWindow::toast(const QString &text, int ms)
     m_toast->show();
     m_toast->raise();
     m_toastTimer.start(ms);
+}
+
+void MainWindow::toastWithAction(const QString &text, const QString &link, std::function<void()> action, int ms)
+{
+    toast(text, ms);
+    m_toastAction = std::move(action);
+    m_toast->setTextFormat(Qt::RichText);
+    m_toast->setText(text.toHtmlEscaped() + QStringLiteral("  ·  <a href='act' style='color:%1; text-decoration:none'><b>%2</b></a>")
+                                              .arg(theme::accent().name(), link.toHtmlEscaped()));
+    m_toast->adjustSize();
+    m_toast->resize(m_toast->width() + 36, m_toast->height() + 16);
+    m_toast->move((width() - m_toast->width()) / 2, height() - m_nowPlaying->height() - m_toast->height() - 16);
+}
+
+void MainWindow::sponsorAsk()
+{
+    // Once, the first time a video plays: SponsorBlock is another server
+    // the app would talk to, so it is the listener's to turn on.
+    if (m_sbAsking || QSettings().value("sponsorblock/asked", false).toBool())
+        return;
+    m_sbAsking = true;
+    QTimer::singleShot(1500, this, [this] {
+        const auto answer = ghost::Box::question(this, QStringLiteral("Skip sponsors in videos?"),
+            QStringLiteral("Ghost Engine can skip the sponsored parts of videos, as SponsorBlock's community marks them.\n\n"
+                           "To find them it sends SponsorBlock the first 4 characters of a code made from the video's ID, "
+                           "never the ID itself. Settings > Playback changes this, and can skip intros and outros too."),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
+        QSettings settings;
+        settings.setValue("sponsorblock/asked", true);
+        settings.setValue("sponsorblock/on", answer == QMessageBox::Yes);
+        m_sbAsking = false;
+        m_sbId.clear();
+        sponsorCheck();
+    });
+}
+
+void MainWindow::sponsorCheck()
+{
+    if (!m_mpv.connected())
+        return;
+    QString source = m_mpv.property("user-data/ghost/source").toString();
+    QString id = youtube::videoId(source);
+    if (id.isEmpty())
+        id = youtube::videoId(m_mpv.property("path").toString());
+    if (id == m_sbId)
+        return;
+    m_sbId = id;
+    m_mpv.setProperty("user-data/ghost/skip-segments", QString());
+    if (id.isEmpty())
+        return;
+    const bool song = m_mpv.property("user-data/ghost/audio").toBool();
+    QSettings settings;
+    if (!song && !settings.value("sponsorblock/asked", false).toBool()) {
+        sponsorAsk();
+        return;
+    }
+    QStringList categories;
+    if (song) {
+        if (settings.value("sponsorblock/music", false).toBool())
+            categories << "music_offtopic";
+    } else if (settings.value("sponsorblock/on", false).toBool()) {
+        categories << "sponsor";
+        if (settings.value("sponsorblock/more", false).toBool())
+            categories << "selfpromo" << "interaction" << "intro" << "outro" << "preview";
+    }
+    if (categories.isEmpty())
+        return;
+    if (!m_sbNet)
+        m_sbNet = new QNetworkAccessManager(this);
+    // The k-anonymity lookup: the first 4 hex of the ID's SHA-256; the
+    // answer holds every video sharing them, and the right one is picked here.
+    const QString prefix = QString::fromLatin1(
+        QCryptographicHash::hash(id.toUtf8(), QCryptographicHash::Sha256).toHex().left(4));
+    QUrl url(QStringLiteral("https://sponsor.ajay.app/api/skipSegments/") + prefix);
+    QUrlQuery query;
+    query.addQueryItem("categories", QString::fromUtf8(QJsonDocument(QJsonArray::fromStringList(categories)).toJson(QJsonDocument::Compact)));
+    query.addQueryItem("actionType", "skip");
+    url.setQuery(query);
+    QNetworkRequest request(url);
+    request.setTransferTimeout(8000);
+    QNetworkReply *reply = m_sbNet->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, id] {
+        reply->deleteLater();
+        if (id != m_sbId || reply->error() != QNetworkReply::NoError)
+            return;   // another video by now, or nothing marked (404) or no network
+        QJsonArray parts;
+        for (const QJsonValue &video : QJsonDocument::fromJson(reply->readAll()).array()) {
+            if (video.toObject().value("videoID").toString() != id)
+                continue;
+            for (const QJsonValue &seg : video.toObject().value("segments").toArray()) {
+                const QJsonObject o = seg.toObject();
+                const QJsonArray at = o.value("segment").toArray();
+                if (at.size() == 2)
+                    parts.append(QJsonArray{at[0].toDouble(), at[1].toDouble(), o.value("category").toString()});
+            }
+        }
+        if (parts.isEmpty())
+            return;
+        const QJsonObject given{{"id", id}, {"segments", parts}};
+        m_mpv.setProperty("user-data/ghost/skip-segments",
+                          QString::fromUtf8(QJsonDocument(given).toJson(QJsonDocument::Compact)));
+    });
 }
 
 bool MainWindow::cookiesSignedOut() const

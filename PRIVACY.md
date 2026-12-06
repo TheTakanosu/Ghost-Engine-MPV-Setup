@@ -40,6 +40,11 @@ Only these, and only for what is listed:
   `youtube.com/generate_204`, an empty page, every few seconds until it answers. Playback goes through [yt-dlp](https://github.com/yt-dlp/yt-dlp),
   which asks YouTube the way a browser would.
 - **LRCLIB** (`lrclib.net`): the song's title and artist, to find its lyrics.
+- **SponsorBlock** (`sponsor.ajay.app`), only if you turn it on (asked once,
+  at your first video; Settings > Playback): the first 4 characters of the
+  SHA-256 of the video's ID, never the ID itself, to find the parts to skip.
+  SponsorBlock answers for every video sharing those 4 characters and the
+  app picks the right one.
 - **GitHub** (`api.github.com`, `github.com`): to see whether Ghost Engine,
   yt-dlp or mpv has a newer version, and to download it when you say so.
 - **Discord** (`cdn.discordapp.com`): your avatar, for the profile card.

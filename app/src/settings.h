@@ -78,6 +78,7 @@ public:
     // Rich Presence on Discord, for songs and for videos apart.
     std::function<void(bool songs, bool videos)> onPresenceChanged;
     std::function<void()> onRecommendedChanged;
+    std::function<void()> onSponsorChanged;   // a SponsorBlock switch turned
     std::function<void(const QString &format)> onVideoFormatChanged;
     std::function<void(bool shown)> onPlayerWindowChanged;
     // Downloads: a line on what is kept, and clearing all of it.
@@ -114,6 +115,9 @@ public:
 
 private:
     class ToggleSwitch *m_recommended = nullptr;
+    class ToggleSwitch *m_sbOn = nullptr;
+    class ToggleSwitch *m_sbMore = nullptr;
+    class ToggleSwitch *m_sbMusic = nullptr;
     QWidget *buildBackup();
     QComboBox *m_video;
     ToggleSwitch *m_autoQuality;

@@ -14,6 +14,7 @@ const char *const kObserved[] = {
     "user-data/ghost/live",   // livesync.lua: a stream on air
     "current-ao",             // "null" while no sound device could be opened
     "eof-reached",            // a video at its end (keep-open): the Up next card
+    "user-data/ghost/skipped",   // sponsorblock.lua: a part skipped (the Undo note)
 };
 
 } // namespace

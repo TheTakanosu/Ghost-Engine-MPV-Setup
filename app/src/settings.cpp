@@ -766,6 +766,29 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
     });
     addRow(playback, "Recommended under playlists",
            "Songs like the ones at the end of a playlist, in a sheet under it. Off: no sheet, and nothing is asked for.", recommended);
+    // SponsorBlock (1.8.0): asked once at the first video; here to change.
+    m_sbOn = new ToggleSwitch;
+    m_sbMore = new ToggleSwitch;
+    m_sbMusic = new ToggleSwitch;
+    const auto sponsorKey = [this](ToggleSwitch *s, const char *key) {
+        connect(s, &QAbstractButton::toggled, this, [this, key](bool on) {
+            QSettings settings;
+            settings.setValue(key, on);
+            settings.setValue("sponsorblock/asked", true);
+            if (onSponsorChanged)
+                onSponsorChanged();
+        });
+    };
+    sponsorKey(m_sbOn, "sponsorblock/on");
+    sponsorKey(m_sbMore, "sponsorblock/more");
+    sponsorKey(m_sbMusic, "sponsorblock/music");
+    addRow(playback, "Skip sponsors in videos",
+           "SponsorBlock's community marks the sponsored parts of videos, and they are skipped (Undo plays them). "
+           "Only the first 4 characters of a code made from the video's ID are sent, never the ID.", m_sbOn);
+    addRow(playback, "Also skip intros, outros and reminders",
+           "SponsorBlock's other marks in videos: intros, end screens, previews, self-promotion and asks to subscribe.", m_sbMore);
+    addRow(playback, "Skip the non-music parts of songs",
+           "Talking, skits and silence at the start or end of a song's video, as SponsorBlock marks them.", m_sbMusic);
     m_audio = new QComboBox;
     m_audio->addItem("Best", QString());
     m_audio->addItem("Standard", QStringLiteral("standard"));
@@ -1613,6 +1636,11 @@ void SettingsPage::load()
         // The sheet's own close button turns it off too (1.7.9).
         const QSignalBlocker quiet(m_recommended);
         m_recommended->setChecked(QSettings().value("recommended/shown", true).toBool());
+    }
+    for (auto [s, key] : {std::pair{m_sbOn, "sponsorblock/on"}, std::pair{m_sbMore, "sponsorblock/more"},
+                          std::pair{m_sbMusic, "sponsorblock/music"}}) {
+        const QSignalBlocker quiet(s);
+        s->setChecked(QSettings().value(key, false).toBool());
     }
     const QFileInfo jar(QFileInfo(mpvconf::path()).absolutePath() + QStringLiteral("/cookies.txt"));
     m_cookiesFile->setText(jar.exists()

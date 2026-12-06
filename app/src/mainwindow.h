@@ -667,6 +667,16 @@ private:
     QLabel *m_greeting = nullptr;
     QLabel *m_toast = nullptr;
     QTimer m_toastTimer;
+    std::function<void()> m_toastAction;   // the toast's link (Undo), if it has one
+    // A toast with a link at its end ("Skipped sponsor · Undo").
+    void toastWithAction(const QString &text, const QString &link, std::function<void()> action, int ms = 5000);
+    // SponsorBlock (1.8.0): the parts of the playing video to skip, asked
+    // for by a hash prefix and handed to sponsorblock.lua.
+    void sponsorCheck();
+    void sponsorAsk();
+    class QNetworkAccessManager *m_sbNet = nullptr;
+    QString m_sbId;          // the video the parts were asked for
+    bool m_sbAsking = false;
 
     // Back and Forward, as Spotify's arrows: each place visited (a list, a
     // channel, a search, the video page...) as a key and a way to show it again.
