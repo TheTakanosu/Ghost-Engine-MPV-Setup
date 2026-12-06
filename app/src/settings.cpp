@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "audiodevices.h"
 #include "wheelguard.h"
 #include "backup.h"
 #include <QProcess>
@@ -851,6 +852,20 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
     connect(m_autoplay, &QAbstractButton::toggled, this, [this](bool on) {
         if (!m_loading)
             QSettings().setValue("playback/autoplay", on);
+    });
+    // Where the sound goes (Batin, 2026-12-07), as Spotify's device menu:
+    // headphones while the speakers stay Windows' default.
+    m_audioDevice = new QComboBox;
+    m_audioDevice->setMinimumWidth(190);
+    m_audioDevice->setMaximumWidth(240);
+    addRow(playback, "Sound output",
+           "Where songs and videos play: Windows' default, or one device of your own. If that one is unplugged, "
+           "the default plays instead.", m_audioDevice);
+    connect(m_audioDevice, &QComboBox::activated, this, [this] {
+        const QString device = m_audioDevice->currentData().toString();
+        QSettings().setValue("playback/audioDevice", device);
+        if (onAudioDeviceChanged)
+            onAudioDeviceChanged(device);
     });
     m_normalize = new ToggleSwitch;
     addRow(playback, "Normalize volume",
@@ -1708,6 +1723,7 @@ void SettingsPage::load()
     m_resume->setChecked(settings.value("playback/resume", true).toBool());
     m_autoplay->setChecked(settings.value("playback/autoplay", true).toBool());
     m_normalize->setChecked(settings.value("playback/normalize", true).toBool());
+    fillAudioDevices();
     m_eqOn->setChecked(equalizer::enabled());
     m_eqPanel->setVisible(equalizer::enabled());
     showEqualizer();
@@ -1904,4 +1920,21 @@ QWidget *SettingsPage::buildBackup()
     });
     addRow(rows, "Restore a backup", "From a zip made here, on this PC or another.", bring);
     return backupCard;
+}
+
+void SettingsPage::fillAudioDevices()
+{
+    // Asked again each time Settings loads: a headset plugged in since shows.
+    const QSignalBlocker quiet(m_audioDevice);
+    m_audioDevice->clear();
+    m_audioDevice->addItem("System default", QString());
+    const QString wanted = QSettings().value("playback/audioDevice").toString();
+    bool found = wanted.isEmpty();
+    for (const audiodevices::Device &d : audiodevices::list()) {
+        m_audioDevice->addItem(d.label, d.mpvName);
+        found = found || d.mpvName == wanted;
+    }
+    if (!found)   // picked before, not plugged in now: kept, and said so
+        m_audioDevice->addItem(QStringLiteral("Your device (not connected)"), wanted);
+    m_audioDevice->setCurrentIndex(qMax(0, m_audioDevice->findData(wanted)));
 }

@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "audiodevices.h"
 #include <QDirIterator>
 #include <QTemporaryDir>
 #include "backup.h"
@@ -1369,6 +1370,13 @@ MainWindow::MainWindow()
     };
     m_settings->onResumeChanged = [this] { showResume(); };
     m_settings->onNormalizeChanged = [this](bool) { applyNormalize(); };
+    // At once, while it plays: mpv moves the sound over without stopping.
+    m_settings->onAudioDeviceChanged = [this](const QString &) {
+        if (m_mpv.connected()) {
+            const QString device = audiodevices::chosen();
+            m_mpv.setProperty("audio-device", device.isEmpty() ? QStringLiteral("auto") : device);
+        }
+    };
     m_settings->onEqualizerChanged = [this](int band) { applyEqualizer(band); };
     m_settings->onHistoryChanged = [this](bool on) {
         m_stats.setKeepHistory(on);
@@ -8215,6 +8223,9 @@ void MainWindow::play(const QString &path, bool shuffle, int startAt, const QVec
                      QStringLiteral("--media-controls=no")};
     if (!QSettings().value("player/window", false).toBool())
         args << QStringLiteral("--script-opts-append=ghost-window=no");
+    // The sound output picked in Settings, when it is plugged in.
+    if (const QString device = audiodevices::chosen(); !device.isEmpty())
+        args << QStringLiteral("--audio-device=%1").arg(device);
     if (shuffle)
         args << "--shuffle";
     if (m_loadPaused)

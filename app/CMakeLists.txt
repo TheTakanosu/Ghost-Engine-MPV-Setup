@@ -34,6 +34,7 @@ qt_add_executable(GhostEngine WIN32
     src/nowplayingpanel.h src/nowplayingpanel.cpp
     src/queuepanel.h src/queuepanel.cpp
     src/mediacontrols.h src/mediacontrols.cpp
+    src/audiodevices.h src/audiodevices.cpp
     src/ytmusic.h src/ytmusic.cpp
     src/searchpage.h src/searchpage.cpp
     src/listheader.h src/listheader.cpp
@@ -57,7 +58,7 @@ qt_add_executable(GhostEngine WIN32
     ghostengine.rc
 )
 qt_add_resources(GhostEngine "assets" PREFIX "/" FILES assets/chevron-down.png)
-target_link_libraries(GhostEngine PRIVATE Qt6::Widgets Qt6::Network dwmapi dbghelp windowsapp propsys)
+target_link_libraries(GhostEngine PRIVATE Qt6::Widgets Qt6::Network dwmapi dbghelp windowsapp propsys ole32)
 # A .pdb with the release build, so a crash log names the function and line.
 if(MSVC)
     target_compile_options(GhostEngine PRIVATE $<$<CONFIG:Release>:/Zi>)
