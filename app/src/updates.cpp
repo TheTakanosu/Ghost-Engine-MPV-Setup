@@ -631,6 +631,12 @@ const QList<QPair<QString, QStringList>> &allNotes()
             "Recommended has a close button: it turns the sheet off (Settings > Playback brings it back).",
             "Settings > YouTube sign-in says which browsers work: Opera GX does; Chrome and Edge lock their cookies, so use Google Takeout for those.",
         }},
+        {QStringLiteral("1.8.0"), {
+            "Sponsors skipped: with SponsorBlock on (asked at your first video), the sponsored parts of videos are skipped, with an Undo. Settings > Playback can skip intros, outros and the non-music parts of songs too.",
+            "Comments under videos: the top comments under the description, with their replies, loaded as you scroll to them. Read only.",
+            "A short tour for new installs, and Settings > Help and shortcuts shows it again.",
+            "Ghost Engine no longer needs the Discord bot: everything it did is in the app, and the bot is retired.",
+        }},
     };
     return notes;
 }
