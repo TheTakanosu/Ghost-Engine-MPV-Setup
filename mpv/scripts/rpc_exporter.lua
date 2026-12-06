@@ -94,6 +94,7 @@ function export_advanced_presence()
         file:write(uploader .. "\n")
         file:write((shown == false and "yes" or "no") .. "\n")
         file:write(list_name(mp.get_property("playlist-path", "")) .. "\n")
+        file:write(mp.get_property("speed", "1") .. "\n")
         file:close()
     end
 end
