@@ -297,16 +297,16 @@ NowPlayingBar::NowPlayingBar(MpvClient *mpv, ThumbnailCache *covers, QWidget *pa
     rightBox->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_rightBox = rightBox;
 
-    connect(prev, &QAbstractButton::clicked, this, [this] { m_mpv->command({"playlist-prev"}); });
-    connect(next, &QAbstractButton::clicked, this, [this] { m_mpv->command({"playlist-next"}); });
+    connect(prev, &QAbstractButton::clicked, this, [this] { if (!m_detached) m_mpv->command({"playlist-prev"}); });
+    connect(next, &QAbstractButton::clicked, this, [this] { if (!m_detached) m_mpv->command({"playlist-next"}); });
     connect(m_playPause, &QAbstractButton::clicked, this, [this] {
-        if (!m_mpv->connected() && !m_resume.title.isEmpty() && onResume)
+        if ((!m_mpv->connected() || m_detached) && !m_resume.title.isEmpty() && onResume)
             onResume();
-        else
+        else if (!m_detached)
             m_mpv->command({"cycle", "pause"});
     });
     connect(m_shuffle, &QAbstractButton::clicked, this, [this] {
-        if (!m_mpv->connected())
+        if (!m_mpv->connected() || m_detached)
             return;
         // Unshuffling puts the list back in its own order, the song playing
         // keeps playing.
@@ -315,6 +315,8 @@ NowPlayingBar::NowPlayingBar(MpvClient *mpv, ThumbnailCache *covers, QWidget *pa
         showShuffle();
     });
     connect(m_repeat, &QAbstractButton::clicked, this, [this] {
+        if (m_detached)
+            return;
         // Off, the whole list, this song, off again.
         const bool all = looping(m_mpv->property("loop-playlist"));
         const bool one = looping(m_mpv->property("loop-file"));
@@ -330,6 +332,10 @@ NowPlayingBar::NowPlayingBar(MpvClient *mpv, ThumbnailCache *covers, QWidget *pa
     connect(m_position, &QSlider::sliderPressed, this, [this] { m_dragging = true; });
     connect(m_position, &QSlider::sliderReleased, this, [this] {
         m_dragging = false;
+        if (m_detached) {
+            showIdle();
+            return;
+        }
         const double duration = m_mpv->property("duration").toDouble();
         if (duration > 0)
             m_mpv->command({"seek", duration * m_position->value() / 1000.0, "absolute"});
@@ -349,7 +355,8 @@ NowPlayingBar::NowPlayingBar(MpvClient *mpv, ThumbnailCache *covers, QWidget *pa
 bool NowPlayingBar::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == m_cover && event->type() == QEvent::MouseButtonRelease) {
-        emit openPlaying();
+        if (!m_detached)
+            emit openPlaying();
         return true;
     }
     if (watched == m_subtitle && event->type() == QEvent::MouseButtonRelease) {
@@ -376,6 +383,25 @@ void NowPlayingBar::setResume(const QString &title, const QString &subtitle, con
     m_resume = {title, subtitle, coverId, at, duration};
     if (!m_mpv->connected())
         showIdle();
+}
+
+void NowPlayingBar::setDetached(bool on)
+{
+    if (on == m_detached)
+        return;
+    m_detached = on;
+    if (on) {
+        showIdle();
+        if (m_like)
+            m_like->hide();
+        return;
+    }
+    if (!m_mpv->connected()) {
+        showIdle();
+        return;
+    }
+    for (const char *name : {"media-title", "path", "pause", "time-pos", "duration", "loop-file", "user-data/ghost/source"})
+        onProperty(QLatin1String(name));
 }
 
 void NowPlayingBar::setSubtitle(const QString &artist, const QString &where)
@@ -437,7 +463,7 @@ void NowPlayingBar::setVolumeNumber(bool shown)
 
 void NowPlayingBar::refreshPosition()
 {
-    if (m_mpv->connected())
+    if (m_mpv->connected() && !m_detached)
         onProperty("playlist-pos");
 }
 
@@ -458,7 +484,9 @@ void NowPlayingBar::showShuffle()
 
 void NowPlayingBar::showRepeat()
 {
-    const bool one = looping(m_mpv->property("loop-file")), all = looping(m_mpv->property("loop-playlist"));
+    // Detached, the repeat is the video's, not the waiting song's.
+    const bool one = !m_detached && looping(m_mpv->property("loop-file")),
+               all = !m_detached && looping(m_mpv->property("loop-playlist"));
     const QColor on = theme::accentText();
     m_repeat->setIcon(one ? icons::Icon::RepeatOne : icons::Icon::Repeat);
     m_repeat->setColors(one || all ? on : theme::c().dim, one || all ? on.lighter(120) : theme::c().strong);
@@ -468,7 +496,7 @@ void NowPlayingBar::showRepeat()
 
 void NowPlayingBar::refreshCover()
 {
-    if (!m_mpv->connected()) {
+    if (!m_mpv->connected() || m_detached) {
         showIdle();   // the last song's cover, or the G, in the shape the settings ask for
         return;
     }
@@ -481,6 +509,9 @@ void NowPlayingBar::refreshCover()
 
 void NowPlayingBar::onProperty(const QString &name)
 {
+    // Detached, only the volume is the bar's: the rest is the video's.
+    if (m_detached && name != QLatin1String("mute") && name != QLatin1String("volume"))
+        return;
     if (name == "media-title" || name == "metadata/by-key/uploader" || name == "playlist-pos" ||
         name == "playlist-count" || name == "path") {
         const QString title = m_mpv->property("media-title").toString();
@@ -538,7 +569,7 @@ void NowPlayingBar::refreshLike()
 {
     if (!m_like)
         return;
-    const bool can = canLike && canLike();
+    const bool can = !m_detached && canLike && canLike();
     m_like->setVisible(can);
     if (!can)
         return;
@@ -569,7 +600,9 @@ void NowPlayingBar::resizeEvent(QResizeEvent *event)
 
 void NowPlayingBar::press(const QString &button)
 {
-    if (button == QLatin1String("playPause"))
+    if (button == QLatin1String("playPause") && m_detached)
+        m_mpv->command({"cycle", "pause"});   // the video, not the song waiting
+    else if (button == QLatin1String("playPause"))
         m_playPause->click();
     else if (button == QLatin1String("shuffle"))
         m_shuffle->click();

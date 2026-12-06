@@ -545,6 +545,8 @@ private:
     // on quitting, then shown in the bar while nothing plays.
     void saveResume();
     void showResume();
+    // The music side's bar lets a playing video go to the island (Batin, 2026-12-07).
+    void updateBarDetached();
     void resume();
     void refreshProfileUser();
     // A song counts as played after 30 seconds of it.

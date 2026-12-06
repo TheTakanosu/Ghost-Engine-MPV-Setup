@@ -1314,6 +1314,7 @@ MainWindow::MainWindow()
     connect(&m_mpv, &MpvClient::connectionChanged, this, [this](bool on) {
         if (!on)
             showResume();
+        updateBarDetached();
     });
     QTimer::singleShot(0, this, &MainWindow::showResume);
     // After an update, once: what the new version brings.
@@ -1888,6 +1889,8 @@ MainWindow::MainWindow()
         // on as ever. Only inside the app (mpv's own window keeps mpv's ways).
         if (name == "pid")
             m_keepOpen.clear();   // a new mpv: told again
+        if (name == "user-data/ghost/audio" || name == "path")
+            updateBarDetached();
         if (name == "user-data/ghost/audio" || name == "path" || name == "pid") {
             const bool video = m_mpvEmbedded && !m_mpv.property("user-data/ghost/audio").toBool();
             const QString want = video ? QStringLiteral("always") : QStringLiteral("no");
@@ -5509,6 +5512,20 @@ void MainWindow::showResume()
                             settings.value("resume/duration").toDouble());
 }
 
+void MainWindow::updateBarDetached()
+{
+    if (!m_nowPlaying)
+        return;
+    // A video playing (or paused) while the music side shows: the bar is the
+    // music's, so it shows the last song, waiting; the video is the island's,
+    // and the island or the YouTube button goes back to it.
+    const bool detached = !m_youtubeLayout && m_mpv.connected() && !m_mpv.property("path").toString().isEmpty() &&
+                          !m_mpv.property("user-data/ghost/audio").toBool();
+    if (detached && !m_nowPlaying->detached())
+        showResume();
+    m_nowPlaying->setDetached(detached);
+}
+
 void MainWindow::resume()
 {
     // The same list from the same song: a video from its second, a song
@@ -6915,6 +6932,7 @@ void MainWindow::setYouTubeLayout(bool youtube, bool animate, const std::functio
         QSettings().setValue(m_youtubeLayout ? "layout/ytWidth" : "layout/libraryWidth", m_split->sizes().value(0));
     m_youtubeLayout = youtube;
     QSettings().setValue("layout/youtube", youtube);
+    updateBarDetached();
     if (m_nowPlaying && m_pages && m_videoPage)
         m_nowPlaying->setVisible(!youtube && !m_videoFull && !(m_pages->currentWidget() == m_videoPage && !m_videoPoppedOut));
     updatePanelVisibility();

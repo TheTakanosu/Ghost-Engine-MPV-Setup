@@ -44,6 +44,12 @@ public:
     // empty title takes it away.
     void setResume(const QString &title, const QString &subtitle, const QString &coverId, double at, double duration);
     std::function<void()> onResume;
+    // Detached (Batin, 2026-12-07): the music side while a video plays. The
+    // video is the island's; the bar stands as if nothing played, with the
+    // last song waiting, and its play starts that song. A key's play/pause
+    // still pauses what plays.
+    void setDetached(bool on);
+    bool detached() const { return m_detached; }
     // Liked songs (Batın, 2026-11-11): the + beside the title adds the song
     // playing, a tick takes it out. canLike: a song is playing (not a
     // YouTuber's video); isLiked: it is in the list.
@@ -107,5 +113,6 @@ private:
     class QPushButton *m_panel;
     class QPushButton *m_queue;
     bool m_dragging = false;
+    bool m_detached = false;
     struct Resume { QString title, subtitle, coverId; double at = 0, duration = 0; } m_resume;
 };
