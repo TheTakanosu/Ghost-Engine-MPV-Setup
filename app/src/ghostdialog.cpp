@@ -44,10 +44,14 @@ protected:
             auto *mouse = static_cast<QMouseEvent *>(event);
             m_from = QPoint();
             m_moving = false;
-            // Buttons click, fields take the caret, scroll bars scroll.
+            // Buttons click, fields take the caret, scroll bars scroll, and
+            // a widget with a drag of its own (the colour area and hue strip,
+            // marked "ownDrag") keeps it: dragging there moved the window
+            // instead of the colour (Batin, 2026-12-06).
             for (QWidget *w = widget; w && w != m_window; w = w->parentWidget())
                 if (qobject_cast<QAbstractButton *>(w) || qobject_cast<QScrollBar *>(w) ||
-                    qobject_cast<QLineEdit *>(w) || qobject_cast<QPlainTextEdit *>(w))
+                    qobject_cast<QLineEdit *>(w) || qobject_cast<QPlainTextEdit *>(w) ||
+                    w->property("ownDrag").toBool())
                     return false;
             if (mouse->button() != Qt::LeftButton)
                 return false;
@@ -530,6 +534,7 @@ public:
     {
         setFixedSize(300, 190);
         setCursor(Qt::CrossCursor);
+        setProperty("ownDrag", true);
     }
     void setHsv(qreal h, qreal s, qreal v) { m_h = h; m_s = s; m_v = v; update(); }
     qreal saturation() const { return m_s; }
@@ -587,6 +592,7 @@ public:
     {
         setFixedSize(300, 16);
         setCursor(Qt::PointingHandCursor);
+        setProperty("ownDrag", true);
     }
     void setHue(qreal h) { m_h = qMax<qreal>(0, h); update(); }
     qreal hue() const { return m_h; }
