@@ -258,7 +258,13 @@ QPixmap RemotePictures::get(const QString &url, const QString &keepAs)
             m_failed.remove(url);
             if (!name.isEmpty()) {
                 m_kept.insert(name, picture);
-                picture.save(keptFile(name), "PNG");
+                // The bytes as they came (JPEG, WebP...): made into a PNG
+                // here, each one held the window ~100-200 ms just after
+                // opening (measured, 2026-12-07). Read back, its kind is
+                // told by what is in it, not by the name.
+                QFile keep(keptFile(name));
+                if (keep.open(QIODevice::WriteOnly))
+                    keep.write(data);
             }
             emit ready(url);
         } else {

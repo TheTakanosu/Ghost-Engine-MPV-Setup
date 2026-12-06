@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "audiodevices.h"
+#include <thread>
 #include <QDirIterator>
 #include <QTemporaryDir>
 #include "backup.h"
@@ -1652,7 +1653,17 @@ MainWindow::MainWindow()
         m_mediaShown.clear();
         updateMedia();
     };
-    QTimer::singleShot(4000, this, [] { MediaControls::tagShortcuts(); });
+    // On a thread of its own: it opens every shortcut in the Start menu to
+    // find the app's, ~800 ms of the window frozen 4 s after opening, just
+    // when one is likely to switch to YouTube (measured, Batin, 2026-12-07).
+    QTimer::singleShot(4000, this, [] {
+        std::thread([] {
+            const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            MediaControls::tagShortcuts();
+            if (SUCCEEDED(com))
+                CoUninitialize();
+        }).detach();
+    });
     m_island = new NowIsland(&m_mpv, &m_covers, this);
     m_island->shouldShow = [this] {
         // On both sides, for a song as for a video (Batın, 2026-11-12); a
@@ -6010,12 +6021,17 @@ void MainWindow::fillYouTubeSidebar()
         saved.beginGroup(QStringLiteral("youtube/avatars"));
         for (const QString &id : saved.childKeys())
             m_channelAvatars.insert(id, saved.value(id).toString());
+        // A picture come in: only the rows of the channels that use it. All
+        // of them were drawn again for each picture, and the pictures of a
+        // hundred and more followed channels came in one by one just after
+        // opening: the app froze for up to a second at a time there
+        // (measured, Batin, 2026-12-07: the first switch to YouTube stuttered).
         connect(&m_pictures, &RemotePictures::ready, this, [this](const QString &url) {
-            for (const QString &known : std::as_const(m_channelAvatars))
-                if (known == url) {
-                    markLive();
-                    return;
-                }
+            for (int i = 0; i < m_ytChannels->count(); ++i) {
+                const QString id = m_ytChannels->item(i)->data(Qt::UserRole).toString();
+                if (!id.isEmpty() && m_channelAvatars.value(id) == url)
+                    markLiveRow(i);
+            }
         });
     }
     for (const auto &[id, name] : following()) {
@@ -6150,24 +6166,41 @@ void MainWindow::showVideoChannel()
 
 void MainWindow::markLive()
 {
-    const int side = 26;
-    const auto face = [&](const QString &id, bool live) { return QIcon(channelFace(id, live, side)); };
-    m_ytChannels->setIconSize(QSize(side, side));
-    for (int i = 0; i < m_ytChannels->count(); ++i) {
-        QListWidgetItem *row = m_ytChannels->item(i);
-        const QString id = row->data(Qt::UserRole).toString();
-        if (id.isEmpty())
-            continue;
-        const bool live = m_liveNow.contains(id);
-        row->setIcon(face(id, live));
-        if (live) {
-            row->setForeground(QColor(0xFF, 0x4D, 0x4D));
-            row->setToolTip(QStringLiteral("%1 · live now: %2\nClick for the channel, right-click to watch live")
-                                .arg(row->data(kChannelNameRole).toString(), m_liveNow.value(id).title));
-        } else {
-            row->setData(Qt::ForegroundRole, QVariant());
-            row->setToolTip(row->data(kChannelNameRole).toString() + QStringLiteral("\nClick for its videos, right-click to unfollow"));
-        }
+    // Twenty rows at a turn of the event loop: a hundred and more followed
+    // channels drawn at once held the window ~200 ms.
+    m_ytChannels->setIconSize(QSize(26, 26));
+    const int pass = ++m_markLivePass;
+    const auto step = std::make_shared<std::function<void(int)>>();
+    // The step holds itself only weakly; the timer waiting for the next
+    // turn holds it, so it goes when the last turn is done.
+    *step = [this, pass, weak = std::weak_ptr(step)](int from) {
+        if (pass != m_markLivePass)
+            return;   // marked again meanwhile: that pass does all of it
+        const int to = qMin(from + 20, m_ytChannels->count());
+        for (int i = from; i < to; ++i)
+            markLiveRow(i);
+        if (to < m_ytChannels->count())
+            if (const auto next = weak.lock())
+                QTimer::singleShot(0, this, [next, to] { (*next)(to); });
+    };
+    (*step)(0);
+}
+
+void MainWindow::markLiveRow(int i)
+{
+    QListWidgetItem *row = m_ytChannels->item(i);
+    const QString id = row ? row->data(Qt::UserRole).toString() : QString();
+    if (id.isEmpty())
+        return;
+    const bool live = m_liveNow.contains(id);
+    row->setIcon(QIcon(channelFace(id, live, 26)));
+    if (live) {
+        row->setForeground(QColor(0xFF, 0x4D, 0x4D));
+        row->setToolTip(QStringLiteral("%1 · live now: %2\nClick for the channel, right-click to watch live")
+                            .arg(row->data(kChannelNameRole).toString(), m_liveNow.value(id).title));
+    } else {
+        row->setData(Qt::ForegroundRole, QVariant());
+        row->setToolTip(row->data(kChannelNameRole).toString() + QStringLiteral("\nClick for its videos, right-click to unfollow"));
     }
 }
 

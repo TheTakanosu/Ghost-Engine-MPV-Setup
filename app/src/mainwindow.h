@@ -157,6 +157,8 @@ private:
     int m_liveSerial = 0;
     void checkLive();
     void markLive();
+    void markLiveRow(int row);   // one channel's face in the YouTube menu
+    int m_markLivePass = 0;
     QPixmap channelFace(const QString &id, bool live, int side);
     void showVideoChannel();
     void applyUsage();
