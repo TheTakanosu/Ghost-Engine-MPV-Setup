@@ -63,6 +63,11 @@ signed-in user. It goes to YouTube and nowhere else, is never copied out of
 your PC, and the browser option is off until you turn it on. Treat
 `cookies.txt` like a password: do not share it. [How to get one](docs/cookies.md).
 
+With the browser option on, **Import your YouTube subscriptions** (Following)
+also reads the list of channels you subscribe to (`youtube.com/feed/channels`),
+only when you press it; they are followed here after you confirm, and nothing
+is changed on your YouTube account.
+
 ## Discord (Ghost RPC)
 
 When it is on, Ghost RPC tells the Discord app on your PC what is playing:
