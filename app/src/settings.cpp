@@ -264,21 +264,27 @@ QList<Browser> findBrowsers()
     }
     // The one in use first: it is the one picked when the list opens.
     std::sort(found.begin(), found.end(), [](const Browser &a, const Browser &b) { return a.used > b.used; });
-    const std::tuple<const char *, const char *, const char *> chromiums[] = {
-        {"Chrome", "Google/Chrome/User Data", "chrome"}, {"Edge", "Microsoft/Edge/User Data", "edge"},
-        {"Brave", "BraveSoftware/Brave-Browser/User Data", "brave"}, {"Vivaldi", "Vivaldi/User Data", "vivaldi"},
+    // Chrome and Edge lock their cookies to themselves (app-bound encryption,
+    // measured 2026-12-06: "Failed to decrypt with DPAPI"), so they say what
+    // works instead; Brave and Vivaldi may or may not.
+    const std::tuple<const char *, const char *, const char *, const char *> chromiums[] = {
+        {"Chrome", "Google/Chrome/User Data", "chrome", " (locked, use Takeout)"},
+        {"Edge", "Microsoft/Edge/User Data", "edge", " (locked, use Takeout)"},
+        {"Brave", "BraveSoftware/Brave-Browser/User Data", "brave", " (may not work)"},
+        {"Vivaldi", "Vivaldi/User Data", "vivaldi", " (may not work)"},
     };
-    for (const auto &[name, folder, value] : chromiums)
+    for (const auto &[name, folder, value, note] : chromiums)
         if (QDir(local + '/' + folder).exists())
-            found.append({QString::fromLatin1(name) + QStringLiteral(" (may not work)"), QString::fromLatin1(value), {}});
+            found.append({QString::fromLatin1(name) + QString::fromLatin1(note), QString::fromLatin1(value), {}});
     // Opera keeps its profile in Roaming, and Opera GX in a folder of its
-    // own, which yt-dlp is given as the path (Batin, 2026-12-05).
+    // own, which yt-dlp is given as the path (Batin, 2026-12-05). Opera GX
+    // reads (974 channels, 2026-12-06), so no warning beside it.
     const std::pair<const char *, const char *> operas[] = {
         {"Opera", "Opera Software/Opera Stable"}, {"Opera GX", "Opera Software/Opera GX Stable"},
     };
     for (const auto &[name, folder] : operas)
         if (QDir(roaming + '/' + folder).exists())
-            found.append({QString::fromLatin1(name) + QStringLiteral(" (may not work)"),
+            found.append({QString::fromLatin1(name),
                           QStringLiteral("opera:") + QDir::toNativeSeparators(roaming + '/' + folder), {}});
     return found;
 }
@@ -1196,7 +1202,8 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
     browserRow->addWidget(m_cookiesBrowser);
     addRow(signIn, "Use my browser's cookies instead",
            "When a song fails, yt-dlp reads your YouTube sign-in from the browser, so it never goes "
-           "stale. Firefox, Zen and the other Firefox builds work best; Other browser... takes any profile folder.",
+           "stale, and Following imports your subscriptions from it. Firefox, Zen, the other Firefox builds and "
+           "Opera GX work; Chrome and Edge lock theirs away. Other browser... takes any profile folder.",
            browserBox);
     auto *guide = new QPushButton("How to get cookies.txt, step by step");
     guide->setObjectName("link");
