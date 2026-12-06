@@ -21,4 +21,8 @@ bool create(const QString &zipPath, QString *error);
 // the suggested path ("before restore"), its path in *saved.
 bool restore(const QString &zipPath, QString *error, QString *saved);
 
+// Unpacks a zip into a folder (names keep their letters). For a Google
+// Takeout export, too.
+bool unzip(const QString &zipPath, const QString &folder, QString *error);
+
 } // namespace backup

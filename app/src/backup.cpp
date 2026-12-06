@@ -207,4 +207,9 @@ bool restore(const QString &zipPath, QString *error, QString *saved)
     return true;
 }
 
+bool unzip(const QString &zipPath, const QString &folder, QString *error)
+{
+    return zip(false, folder, zipPath, error);
+}
+
 } // namespace backup

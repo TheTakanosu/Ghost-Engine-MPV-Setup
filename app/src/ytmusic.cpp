@@ -603,13 +603,14 @@ void Client::channelFeed(const QString &channelId, std::function<void(QVector<It
         setUnreachable(false);
         QXmlStreamReader xml(reply->readAll());
         Item item;
-        bool inEntry = false, inAuthor = false;
+        bool inEntry = false, inAuthor = false, isShort = false;
         while (!xml.atEnd()) {
             xml.readNext();
             const QStringView name = xml.name();
             if (xml.isStartElement()) {
                 if (name == u"entry") {
                     inEntry = true;
+                    isShort = false;
                     item = Item();
                     item.kind = Kind::Video;
                     item.channelId = channelId;
@@ -617,6 +618,10 @@ void Client::channelFeed(const QString &channelId, std::function<void(QVector<It
                     continue;
                 } else if (name == u"author") {
                     inAuthor = true;
+                } else if (name == u"link") {
+                    // A Short's link is /shorts/<id>; the channel's Videos tab
+                    // leaves them out, and so does this, for Following.
+                    isShort = isShort || xml.attributes().value("href").contains(u"/shorts/");
                 } else if (name == u"videoId") {
                     item.id = xml.readElementText();
                 } else if (name == u"title" && item.title.isEmpty()) {
@@ -633,7 +638,7 @@ void Client::channelFeed(const QString &channelId, std::function<void(QVector<It
                     inAuthor = false;
                 } else if (name == u"entry") {
                     inEntry = false;
-                    if (!item.id.isEmpty() && !item.title.isEmpty())
+                    if (!item.id.isEmpty() && !item.title.isEmpty() && !isShort)
                         items << item;
                 }
             }

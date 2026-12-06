@@ -608,6 +608,10 @@ const QList<QPair<QString, QStringList>> &allNotes()
             "Following can import your YouTube subscriptions: Google Takeout gives them as a file, and the link at the top of Following shows how.",
             "A new library shows only the welcome, without empty counts and shelves.",
         }},
+        {QStringLiteral("1.7.7"), {
+            "Import your YouTube subscriptions in one click: with Settings > YouTube sign-in > \"Use my browser's cookies\" on, the link at the top of Following brings them from your browser. Google Takeout's zip works too, without unzipping it.",
+            "Following with many channels loads quickly and leaves out Shorts.",
+        }},
     };
     return notes;
 }

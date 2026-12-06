@@ -1,4 +1,7 @@
 #include "mainwindow.h"
+#include <QDirIterator>
+#include <QTemporaryDir>
+#include "backup.h"
 #include "lyriccard.h"
 #include <QHostInfo>
 #include "wrapped.h"
@@ -6003,32 +6006,76 @@ void MainWindow::setFollowing(const QString &channelId, const QString &name, boo
 
 void MainWindow::importSubscriptions()
 {
-    // The channels someone follows on YouTube, from Google Takeout's
-    // subscriptions.csv (Batin, 2026-12-05): no sign-in, nothing of theirs
-    // read by the app on its own.
-    QMessageBox ask(QMessageBox::Information, QStringLiteral("Import your YouTube subscriptions"),
-                    QStringLiteral("YouTube gives you your subscriptions as a file:\n\n"
+    // The channels someone follows on YouTube (Batin, 2026-12-05/06). With
+    // "Use my browser's cookies" on, one click: yt-dlp reads the browser's
+    // youtube.com/feed/channels as the browser itself would (282 channels in
+    // 1.5 s). Otherwise Google Takeout's subscriptions.csv, or its zip as it
+    // came. Only on a click, and nothing is followed before the count is
+    // confirmed.
+    const QString browser = mpvconf::option("ghost-cookies-browser");
+    QString browserName;
+    if (!browser.isEmpty()) {
+        const QString kind = browser.section(QLatin1Char(':'), 0, 0);
+        browserName = browser.contains(QLatin1String("zen"), Qt::CaseInsensitive) ? QStringLiteral("Zen")
+                                                                                     : kind.left(1).toUpper() + kind.mid(1);
+    }
+    QMessageBox ask(QMessageBox::Information, QStringLiteral("Import your YouTube subscriptions"), QString(),
+                    QMessageBox::Cancel, this);
+    QPushButton *fromBrowser = nullptr;
+    if (!browserName.isEmpty()) {
+        ask.setText(QStringLiteral("Bring the channels you're subscribed to on YouTube, from the account signed in "
+                                   "in %1 (the same one Ghost Engine already uses for YouTube sign-in).\n\n"
+                                   "Or use Google Takeout's file instead.").arg(browserName));
+        fromBrowser = ask.addButton(QStringLiteral("Import from %1").arg(browserName), QMessageBox::AcceptRole);
+    } else {
+        ask.setText(QStringLiteral("YouTube gives you your subscriptions as a file:\n\n"
                                    "1. On Google Takeout, press \"Deselect all\", then tick \"YouTube and YouTube Music\".\n"
                                    "2. Under \"All YouTube data included\", keep only \"subscriptions\".\n"
-                                   "3. Make the export, download it and unzip it.\n"
-                                   "4. Pick subscriptions.csv here."),
-                    QMessageBox::Cancel, this);
+                                   "3. Make the export and download it.\n"
+                                   "4. Pick the zip (or subscriptions.csv in it) here.\n\n"
+                                   "Quicker: turn on Settings > YouTube sign-in > \"Use my browser's cookies\", "
+                                   "and they come in one click."));
+    }
     QPushButton *open = ask.addButton(QStringLiteral("Open Google Takeout"), QMessageBox::ActionRole);
-    QPushButton *pick = ask.addButton(QStringLiteral("Pick the file..."), QMessageBox::AcceptRole);
-    ask.setDefaultButton(pick);
+    QPushButton *pick = ask.addButton(QStringLiteral("Pick the file..."), QMessageBox::ActionRole);
+    ask.setDefaultButton(fromBrowser ? fromBrowser : pick);
     ask.exec();
     if (ask.clickedButton() == open) {
         QDesktopServices::openUrl(QUrl(QStringLiteral("https://takeout.google.com/")));
         return;
     }
+    if (fromBrowser && ask.clickedButton() == fromBrowser) {
+        subscriptionsFromBrowser(browser, browserName);
+        return;
+    }
     if (ask.clickedButton() != pick)
         return;
-    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("subscriptions.csv"),
+    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Your YouTube subscriptions"),
                                                       QStandardPaths::writableLocation(QStandardPaths::DownloadLocation),
-                                                      QStringLiteral("Subscriptions (*.csv)"));
+                                                      QStringLiteral("Takeout export or subscriptions.csv (*.zip *.csv)"));
     if (path.isEmpty())
         return;
-    QFile file(path);
+    QString csvPath = path;
+    QTemporaryDir unpacked;
+    if (path.endsWith(QLatin1String(".zip"), Qt::CaseInsensitive)) {
+        QString error;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        const bool ok = unpacked.isValid() && backup::unzip(path, unpacked.path(), &error);
+        QApplication::restoreOverrideCursor();
+        if (!ok) {
+            toast(QStringLiteral("That zip couldn't be opened."));
+            return;
+        }
+        csvPath.clear();
+        QDirIterator it(unpacked.path(), {QStringLiteral("subscriptions*.csv")}, QDir::Files, QDirIterator::Subdirectories);
+        if (it.hasNext())
+            csvPath = it.next();
+        if (csvPath.isEmpty()) {
+            toast(QStringLiteral("No subscriptions in that zip: on Takeout, tick YouTube's \"subscriptions\"."));
+            return;
+        }
+    }
+    QFile file(csvPath);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
         toast(QStringLiteral("That file couldn't be read."));
         return;
@@ -6063,30 +6110,86 @@ void MainWindow::importSubscriptions()
         return out;
     };
     QList<QPair<QString, QString>> found;
-    QSet<QString> seen;
     const QString text = QString::fromUtf8(file.readAll());
     for (const QString &line : text.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
         const QStringList cells = fields(line.trimmed());
-        const QString id = cells.value(0).trimmed();
+        found.append({cells.value(0).trimmed(), cells.value(2).trimmed()});
+    }
+    followImported(found, QStringLiteral("this file"));
+}
+
+void MainWindow::subscriptionsFromBrowser(const QString &browser, const QString &browserName)
+{
+    toast(QStringLiteral("Reading your subscriptions from %1...").arg(browserName));
+    // YouTube's channels page comes in pages that shift between asks: one
+    // read missed about one channel in seven (120 of 140 for Batin, the
+    // rest repeated). It is read again until a read brings nothing new: 2 at
+    // least, 5 at most (140 after the second, then nothing more in five).
+    auto found = std::make_shared<QList<QPair<QString, QString>>>();
+    auto seen = std::make_shared<QSet<QString>>();
+    auto read = std::make_shared<std::function<void(int)>>();
+    *read = [this, browser, browserName, found, seen, read](int round) {
+        auto *proc = new QProcess(this);
+        connect(proc, &QProcess::finished, this, [this, proc, browserName, found, seen, read, round](int code) {
+            proc->deleteLater();
+            const QJsonObject page = QJsonDocument::fromJson(proc->readAllStandardOutput()).object();
+            int fresh = 0;
+            for (const QJsonValue &v : page.value("entries").toArray()) {
+                const QJsonObject e = v.toObject();
+                const QString id = e.value("channel_id").toString(e.value("id").toString());
+                if (id.isEmpty() || seen->contains(id))
+                    continue;
+                seen->insert(id);
+                found->append({id, e.value("title").toString(e.value("channel").toString())});
+                ++fresh;
+            }
+            if (found->isEmpty() && (code != 0 || round == 0)) {
+                *read = nullptr;   // let it go
+                QMessageBox::warning(this, QStringLiteral("Import your YouTube subscriptions"),
+                                     QStringLiteral("%1 didn't give your subscriptions. Is YouTube signed in there? "
+                                                    "Close %1 and try again, or use Google Takeout's file.")
+                                         .arg(browserName));
+                return;
+            }
+            if (round < 4 && (round == 0 || fresh > 0)) {
+                (*read)(round + 1);
+                return;
+            }
+            *read = nullptr;
+            followImported(*found, browserName);
+        });
+        proc->start(QFileInfo(findMpv()).absoluteDir().filePath("yt-dlp.exe"),
+                    {QStringLiteral("--no-warnings"), QStringLiteral("--cookies-from-browser"), browser,
+                     QStringLiteral("--flat-playlist"), QStringLiteral("-J"),
+                     QStringLiteral("https://www.youtube.com/feed/channels")});
+    };
+    (*read)(0);
+}
+
+void MainWindow::followImported(const QList<QPair<QString, QString>> &channels, const QString &from)
+{
+    QList<QPair<QString, QString>> found;
+    QSet<QString> seen;
+    for (const auto &[id, name] : channels) {
         if (!id.startsWith(QLatin1String("UC")) || id.size() != 24 || seen.contains(id))
-            continue;   // the header, or not a channel
+            continue;   // a header line, or not a channel
         seen.insert(id);
-        found.append({id, cells.value(2).trimmed().isEmpty() ? id : cells.value(2).trimmed()});
+        found.append({id, name.isEmpty() ? id : name});
     }
     if (found.isEmpty()) {
-        toast(QStringLiteral("No channels in that file. It should be subscriptions.csv from Google Takeout."));
+        toast(QStringLiteral("No channels there. From Takeout it should be subscriptions.csv."));
         return;
     }
     QStringList lines;
     QSet<QString> already;
     for (const auto &[id, name] : following()) {
-        lines << id + '\t' + name;
+        lines << id + QLatin1Char('\t') + name;
         already.insert(id);
     }
     int added = 0;
     for (const auto &[id, name] : std::as_const(found))
         if (!already.contains(id)) {
-            lines << id + '\t' + name;
+            lines << id + QLatin1Char('\t') + name;
             ++added;
         }
     if (added == 0) {
@@ -6094,9 +6197,10 @@ void MainWindow::importSubscriptions()
         return;
     }
     if (QMessageBox::question(this, QStringLiteral("Import your YouTube subscriptions"),
-                              QStringLiteral("Follow %1 channel%2 from this file?%3")
+                              QStringLiteral("Follow %1 channel%2 from %3?%4")
                                   .arg(added)
                                   .arg(added == 1 ? QString() : QStringLiteral("s"))
+                                  .arg(from)
                                   .arg(found.size() > added ? QStringLiteral(" (%1 you follow already.)").arg(found.size() - added)
                                                             : QString()),
                               QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Yes) != QMessageBox::Yes)
@@ -6176,30 +6280,42 @@ void MainWindow::showFollowing(const QString &onlyChannel)
     };
     for (const auto &[id, name] : channels) {
         const QString channelId = id, channelName = name;
-        m_ytClient.channelVideos(channelId, {}, [this, serial, all, finish, channelId, channelName](ytmusic::ChannelPage page) {
+        // Many channels (a whole YouTube account imported, 282 for Batin):
+        // each one's public feed, ~15 KB, rather than its Videos tab, ~500 KB
+        // (that was 140 MB each time Following opened). The feed has no
+        // lengths; with a few channels the tab's richer page is worth it.
+        const bool light = channels.size() > 30;
+        const auto viaFeed = [this, serial, all, finish, channelId] {
+            m_ytClient.channelFeed(channelId, [this, serial, all, finish](QVector<ytmusic::Item> items) {
+                if (serial != m_followSerial)
+                    return;
+                const qint64 now = QDateTime::currentSecsSinceEpoch();
+                for (ytmusic::Item &it : items) {
+                    const qint64 ago = now - it.published;
+                    const QString when = ago < 3600 ? QStringLiteral("%1 minutes ago").arg(qMax<qint64>(1, ago / 60))
+                                       : ago < 86400 ? QStringLiteral("%1 hours ago").arg(ago / 3600)
+                                       : ago < 86400 * 30 ? QStringLiteral("%1 days ago").arg(ago / 86400)
+                                       : ago < 86400 * 365 ? QStringLiteral("%1 months ago").arg(ago / (86400 * 30))
+                                                           : QStringLiteral("%1 years ago").arg(ago / (86400 * 365));
+                    const qint64 views = it.extra.toLongLong();
+                    const QString count = views >= 1000000 ? QStringLiteral("%1M views").arg(views / 1000000)
+                                        : views >= 1000 ? QStringLiteral("%1K views").arg(views / 1000)
+                                                        : QStringLiteral("%1 views").arg(views);
+                    it.extra = count + QStringLiteral("  •  ") + when;
+                }
+                *all += items;
+                finish();
+            });
+        };
+        if (light) {
+            viaFeed();
+            continue;
+        }
+        m_ytClient.channelVideos(channelId, {}, [this, serial, all, finish, channelId, channelName, viaFeed](ytmusic::ChannelPage page) {
             if (serial != m_followSerial)
                 return;
             if (page.videos.isEmpty()) {
-                m_ytClient.channelFeed(channelId, [this, serial, all, finish](QVector<ytmusic::Item> items) {
-                    if (serial != m_followSerial)
-                        return;
-                    const qint64 now = QDateTime::currentSecsSinceEpoch();
-                    for (ytmusic::Item &it : items) {
-                        const qint64 ago = now - it.published;
-                        const QString when = ago < 3600 ? QStringLiteral("%1 minutes ago").arg(qMax<qint64>(1, ago / 60))
-                                           : ago < 86400 ? QStringLiteral("%1 hours ago").arg(ago / 3600)
-                                           : ago < 86400 * 30 ? QStringLiteral("%1 days ago").arg(ago / 86400)
-                                           : ago < 86400 * 365 ? QStringLiteral("%1 months ago").arg(ago / (86400 * 30))
-                                                               : QStringLiteral("%1 years ago").arg(ago / (86400 * 365));
-                        const qint64 views = it.extra.toLongLong();
-                        const QString count = views >= 1000000 ? QStringLiteral("%1M views").arg(views / 1000000)
-                                            : views >= 1000 ? QStringLiteral("%1K views").arg(views / 1000)
-                                                            : QStringLiteral("%1 views").arg(views);
-                        it.extra = count + QStringLiteral("  •  ") + when;
-                    }
-                    *all += items;
-                    finish();
-                });
+                viaFeed();
                 return;
             }
             // "5 hours ago", "Streamed 2 weeks ago": about when, for the order.
