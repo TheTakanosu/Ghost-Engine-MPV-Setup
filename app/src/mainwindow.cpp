@@ -1071,7 +1071,51 @@ MainWindow::MainWindow()
         }
         m_mpv.command({"playlist-play-index", int(ids.indexOf(target))});
     };
-    m_queuePanel->onRemove = [this](int index) { m_mpv.command({"playlist-remove", index}); };
+    m_queuePanel->onRemove = [this](const QList<int> &indices) {
+        // From the end, so the places hold.
+        QList<int> sorted = indices;
+        std::sort(sorted.begin(), sorted.end(), std::greater<int>());
+        const int pos = m_mpv.property("playlist-pos").toInt();
+        for (int i : sorted)
+            if (i != pos)
+                m_mpv.command({"playlist-remove", i});
+        if (sorted.size() > 1)
+            toast(QStringLiteral("%1 removed from queue").arg(sorted.size()));
+    };
+    m_queuePanel->onMove = [this](const QList<int> &indices, int before, bool queued) {
+        // Dragged rows go, in the order shown, before the entry `before`
+        // named; dropped into Next in queue they are queued, below it not
+        // (Miras, 2026-12-06: Spotify's queue reorders by dragging).
+        const QVariantList entries = m_mpv.property("playlist").toList();
+        const int pos = m_mpv.property("playlist-pos").toInt();
+        QList<qint64> ids;
+        for (const QVariant &v : entries)
+            ids << v.toMap().value("id").toLongLong();
+        QList<qint64> moving;
+        for (int i : indices)
+            if (i >= 0 && i < ids.size() && i != pos)
+                moving << ids[i];
+        if (moving.isEmpty())
+            return;
+        // The entry they go before, skipping any being moved; 0: the end.
+        qint64 anchor = 0;
+        for (int i = qMax(before, pos + 1); i < ids.size() && !anchor; ++i)
+            if (!moving.contains(ids[i]))
+                anchor = ids[i];
+        for (qint64 id : moving) {
+            const int from = int(ids.indexOf(id));
+            const int to = anchor ? int(ids.indexOf(anchor)) : int(ids.size());
+            if (from != to && from + 1 != to)
+                m_mpv.command({"playlist-move", from, to});
+            ids.removeAt(from);
+            ids.insert(to > from ? to - 1 : to, id);
+            if (queued)
+                m_queueIds.insert(id);
+            else
+                m_queueIds.remove(id);
+        }
+        refreshQueue();
+    };
     m_queuePanel->onClearQueue = [this] {
         // From the end, so the places hold; the playing one stays.
         const QVariantList entries = m_mpv.property("playlist").toList();
@@ -1096,9 +1140,12 @@ MainWindow::MainWindow()
             m_mpv.command({"playlist-next"});
         }
     };
-    m_queuePanel->onQueueRecent = [this, recentEntry](int index) {
-        if (const auto e = recentEntry(index))
-            queueSongs({*e}, false);
+    m_queuePanel->onQueueRecent = [this, recentEntry](const QList<int> &indices) {
+        QVector<PlaylistEntry> songs;
+        for (int index : indices)
+            if (const auto e = recentEntry(index))
+                songs << *e;
+        queueSongs(songs, false);
     };
     m_queuePanel->onArtist = [this](int index, bool recent) {
         if (recent) {
@@ -9109,7 +9156,8 @@ void MainWindow::refreshQueue()
         r.artist = artist;
         r.index = i;
         r.playing = i == pos;
-        r.queued = m_queueIds.contains(e.value("id").toLongLong());
+        r.id = e.value("id").toLongLong();
+        r.queued = m_queueIds.contains(r.id);
         r.suggested = !r.queued && m_autoplayTitles.contains(target);
         r.cover = m_covers.get(idForTarget(target), ThumbnailCache::Size::Card);
         return r;
@@ -9128,6 +9176,7 @@ void MainWindow::refreshQueue()
     }
     if (!queued.isEmpty()) {
         rows << header(QStringLiteral("Next in queue"), QStringLiteral("Clear queue"));
+        rows.last().queued = true;   // a drop below it queues the song
         rows << queued;
     }
     if (!rest.isEmpty()) {
