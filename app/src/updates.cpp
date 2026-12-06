@@ -612,6 +612,11 @@ const QList<QPair<QString, QStringList>> &allNotes()
             "Import your YouTube subscriptions in one click: with Settings > YouTube sign-in > \"Use my browser's cookies\" on, the link at the top of Following brings them from your browser. Google Takeout's zip works too, without unzipping it.",
             "Following with many channels loads quickly and leaves out Shorts.",
         }},
+        {QStringLiteral("1.7.8"), {
+            "The queue works like a list: click a song to pick it, Ctrl and Shift to pick more, Ctrl+A for all. Drag them to a new place, or press Delete to take them out.",
+            "Double-click a song in the queue to play it: it slides up to Now playing.",
+            "Watching a video faster than 1x, your Discord status keeps the right time instead of jumping.",
+        }},
     };
     return notes;
 }
