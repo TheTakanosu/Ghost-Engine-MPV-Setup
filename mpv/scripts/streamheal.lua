@@ -25,8 +25,9 @@ local msg = require 'mp.msg'
 local last_heal = -100
 
 local function check()
-    if mp.get_property_bool('pause') or mp.get_property_bool('seeking') then
-        return
+    if mp.get_property_bool('pause') or mp.get_property_bool('seeking') or
+       mp.get_property_bool('user-data/ghost/live') then
+        return   -- a stream on air has no end to stop short of
     end
     local vid = mp.get_property('vid')
     if not vid or vid == 'no' then
@@ -71,6 +72,22 @@ mp.observe_property('pause', 'bool', function(_, paused)
     local since = paused_at
     paused_at = nil
     if not since or mp.get_time() - since < 600 then
+        return
+    end
+    -- A stream on air is not healed this way: its HLS segments are each
+    -- asked for on their own, so nothing timed out, and dropping the buffers
+    -- made the player reread the playlist with the picture still for some
+    -- 9 s while the timeline's end ran on: its handle slid back, then it
+    -- jumped to what was on air (Batin, 2026-12-07; measured after 11 min
+    -- paused). It goes on from where it was paused, "Go live" shown, as
+    -- YouTube's does. Only past the hour or so YouTube keeps of it, when
+    -- that moment is gone, it is opened again at what is on air.
+    if mp.get_property_bool('user-data/ghost/live') then
+        if mp.get_time() - since > 45 * 60 then
+            msg.info(string.format('resumed a live stream after %.0f s paused: opening it again at what is on air',
+                                   mp.get_time() - since))
+            mp.commandv('playlist-play-index', 'current')
+        end
         return
     end
     local vid = mp.get_property('vid')
