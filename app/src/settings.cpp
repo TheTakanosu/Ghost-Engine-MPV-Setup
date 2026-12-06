@@ -1497,11 +1497,17 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
     box->addWidget(buildSubtitles());
     {
         QVBoxLayout *keys;
-        auto *keysCard = card("Keyboard shortcuts", keys);
+        auto *keysCard = card("Help and shortcuts", keys);
         auto *open = new QPushButton("Change keys");
         open->setObjectName("primary");
         open->setCursor(Qt::PointingHandCursor);
         connect(open, &QPushButton::clicked, this, [this] { if (onShowShortcuts) onShowShortcuts(); });
+        auto *tour = new QPushButton("Show the tour");
+        tour->setObjectName("primary");
+        tour->setCursor(Qt::PointingHandCursor);
+        connect(tour, &QPushButton::clicked, this, [this] { if (onShowTour) onShowTour(); });
+        addRow(keys, "A tour of Ghost Engine",
+               "The five places to know, one at a time, as on the first start.", tour);
         addRow(keys, "Keys for playing, video and getting around",
                "Next, volume, seeking, search and more, each on a key you choose; a mouse's side buttons too. "
                "Ctrl + / opens them from anywhere.", open);

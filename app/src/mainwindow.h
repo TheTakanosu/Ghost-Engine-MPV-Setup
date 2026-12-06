@@ -58,6 +58,8 @@ protected:
     void resizeEvent(QResizeEvent *event) override;
     void moveEvent(QMoveEvent *event) override;
     void saveGeometrySoon();
+    void startTour();          // the first-run tour (1.8.0); Settings shows it again
+    bool m_firstRun = false;
     class QTimer *m_geometrySave = nullptr;
     bool dragOrResize(QObject *watched, QEvent *event);
     bool m_edgeCursor = false;   // the resize cursor is shown at a window edge

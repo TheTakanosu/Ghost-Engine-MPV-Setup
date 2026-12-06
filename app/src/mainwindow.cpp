@@ -10,6 +10,7 @@
 #include "island.h"
 #include "commentsview.h"
 #include "listheader.h"
+#include "tour.h"
 #include "searchpopup.h"
 
 #include "covercrop.h"
@@ -1312,7 +1313,16 @@ MainWindow::MainWindow()
             return;
         }
         WhatsNewDialog::showIfUpdated(this, [](QAbstractScrollArea *area) { new SmoothScroll(area); });
+        // The tour, once, on a new install only: one updated from before
+        // 1.8.0 already knows its way (What's new tells it what changed).
+        QSettings settings;
+        if (!settings.value("tour/seen", false).toBool()) {
+            settings.setValue("tour/seen", true);
+            if (m_firstRun)
+                startTour();
+        }
     });
+    m_settings->onShowTour = [this] { startTour(); };
     m_settings->onLookChanged = [this] { applyLook(); };
     m_settings->onSearchPlaceChanged = [this](bool middle) { setSearchMiddle(middle); };
     m_settings->onUsageChanged = [this] { applyUsage(); };
@@ -1730,6 +1740,7 @@ MainWindow::MainWindow()
     });
 
     QSettings settings;
+    m_firstRun = !settings.contains("window/geometry");   // nothing saved yet: a new install
     restoreGeometry(settings.value("window/geometry").toByteArray());
     m_split->restoreState(settings.value("window/split").toByteArray());
     setSearchMiddle(settings.value("search/middle", false).toBool());
@@ -4346,6 +4357,30 @@ void MainWindow::moveEvent(QMoveEvent *event)
     // puts the normal place back where the drag began; Qt still calls the
     // window normal at this move, so Windows' own word is asked a bit later.
     QTimer::singleShot(0, this, [this] { keepNormalPlaceOnScreen(); });
+}
+
+void MainWindow::startTour()
+{
+    // From the songs' home, where everything it points at is in view.
+    if (m_youtubeLayout)
+        setYouTubeLayout(false, false);
+    showHome();
+    QList<Tour::Step> steps;
+    steps.append({m_libraryPanel, {}, QStringLiteral("Your library"),
+                  QStringLiteral("Your playlists and folders. The + button makes a new playlist or imports yours "
+                                 "from Spotify; right-click a list for its colour, cover and more.")});
+    steps.append({m_searchButton, {}, QStringLiteral("Search"),
+                  QStringLiteral("Songs, artists, albums and YouTube videos. Paste a YouTube link to play it.")});
+    steps.append({m_youtubeButton, {}, QStringLiteral("Songs and videos"),
+                  QStringLiteral("This switches to the YouTube side: your home feed, the channels you follow, "
+                                 "history, and videos that play right here.")});
+    steps.append({m_nowPlaying, {}, QStringLiteral("The player"),
+                  QStringLiteral("Play, shuffle and repeat. The microphone shows the lyrics, the list the queue; "
+                                 "click the cover to open what is playing.")});
+    steps.append({m_gearButton, {}, QStringLiteral("Settings"),
+                  QStringLiteral("Quality, themes and colours, Discord, skipping sponsors and more. "
+                                 "The search at its top finds any setting.")});
+    new Tour(this, steps);
 }
 
 void MainWindow::saveGeometrySoon()

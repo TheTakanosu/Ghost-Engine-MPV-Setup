@@ -85,6 +85,7 @@ public:
     std::function<QString()> downloadsSummary;
     std::function<void()> onRemoveDownloads;
     std::function<void()> onShowShortcuts;
+    std::function<void()> onShowTour;   // the first-run tour, again
     std::function<void()> onQuit;   // the whole app, as the tray's Quit (a restore opens it again)
     // Subtitles on or off in videos, and the languages in the order wanted.
     std::function<void(bool on, const QStringList &languages)> onSubtitlesChanged;
