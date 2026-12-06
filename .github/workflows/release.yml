@@ -71,6 +71,10 @@ jobs:
           New-Item -ItemType Directory -Force $setup | Out-Null
           Copy-Item LICENSE, README.md, PRIVACY.md, install.bat, uninstall.bat $setup
           Copy-Item lib, mpv, vencord-plugin $setup -Recurse
+          # The README's links into docs/ work in the unpacked folder too
+          # (1.8.0 moved its long parts there); update.ps1 only takes mpv/.
+          New-Item -ItemType Directory -Force "$setup/docs" | Out-Null
+          Copy-Item docs/details.md, docs/cookies.md "$setup/docs"
           Compress-Archive "$setup/*" dist/Ghost-Engine-MPV-Setup.zip
 
           Get-FileHash dist/*.zip -Algorithm SHA256 |
