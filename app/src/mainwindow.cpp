@@ -4179,6 +4179,7 @@ void MainWindow::restoreLibraryWidth()
 void MainWindow::resizeEvent(QResizeEvent *event)
 {
     QMainWindow::resizeEvent(event);
+    saveGeometrySoon();
     fitTabs();
     restoreLibraryWidth();
     // Narrowed until the library is squeezed below its full width, it goes
@@ -4280,11 +4281,29 @@ bool MainWindow::dragOrResize(QObject *watched, QEvent *event)
 void MainWindow::moveEvent(QMoveEvent *event)
 {
     QMainWindow::moveEvent(event);
+    saveGeometrySoon();
     schedulePlace();   // the windows over the picture follow
     // Dropped on another screen's top edge, Windows maximises it there but
     // puts the normal place back where the drag began; Qt still calls the
     // window normal at this move, so Windows' own word is asked a bit later.
     QTimer::singleShot(0, this, [this] { keepNormalPlaceOnScreen(); });
+}
+
+void MainWindow::saveGeometrySoon()
+{
+    // Kept as the window is moved or sized, not only on close: an update,
+    // a crash or a forced quit skipped closeEvent, and the window opened
+    // again where it was long ago, on the other screen (Batin, 2026-12-06).
+    if (!m_geometrySave) {
+        m_geometrySave = new QTimer(this);
+        m_geometrySave->setSingleShot(true);
+        m_geometrySave->setInterval(800);
+        connect(m_geometrySave, &QTimer::timeout, this, [this] {
+            if (isVisible() && !isMinimized())
+                QSettings().setValue("window/geometry", saveGeometry());
+        });
+    }
+    m_geometrySave->start();
 }
 
 void MainWindow::keepNormalPlaceOnScreen()

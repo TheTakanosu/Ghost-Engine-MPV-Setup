@@ -57,6 +57,8 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void moveEvent(QMoveEvent *event) override;
+    void saveGeometrySoon();
+    class QTimer *m_geometrySave = nullptr;
     bool dragOrResize(QObject *watched, QEvent *event);
     bool m_edgeCursor = false;   // the resize cursor is shown at a window edge
 
