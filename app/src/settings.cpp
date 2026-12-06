@@ -16,7 +16,9 @@
 #include <QApplication>
 #include <QButtonGroup>
 #include <QColorDialog>
+#include <QAbstractButton>
 #include <QComboBox>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QCoreApplication>
@@ -312,6 +314,119 @@ void addRow(QVBoxLayout *rows, const QString &name, const QString &about, QWidge
 }
 
 } // namespace
+
+namespace settingsearch {
+namespace {
+
+// Every word a part of the page says: labels, buttons, a list's choices.
+void words(QLayoutItem *item, QString &out);
+void words(QWidget *w, QString &out)
+{
+    if (auto *l = qobject_cast<QLabel *>(w))
+        out += QLatin1Char(' ') + l->text();
+    else if (auto *b = qobject_cast<QAbstractButton *>(w))
+        out += QLatin1Char(' ') + b->text();
+    else if (auto *c = qobject_cast<QComboBox *>(w))
+        for (int i = 0; i < c->count(); ++i)
+            out += QLatin1Char(' ') + c->itemText(i);
+    if (w->layout())
+        for (int i = 0; i < w->layout()->count(); ++i)
+            words(w->layout()->itemAt(i), out);
+}
+void words(QLayoutItem *item, QString &out)
+{
+    if (QWidget *w = item->widget())
+        words(w, out);
+    else if (QLayout *l = item->layout())
+        for (int i = 0; i < l->count(); ++i)
+            words(l->itemAt(i), out);
+}
+
+bool startsRow(QLayoutItem *item)
+{
+    if (QLayout *l = item->layout())
+        for (int i = 0; i < l->count(); ++i) {
+            QLayoutItem *in = l->itemAt(i);
+            if (in->widget() && in->widget()->objectName() == QLatin1String("settingName"))
+                return true;
+            if (in->layout() && startsRow(in))
+                return true;
+        }
+    return false;
+}
+
+// Hidden by the search only: what the page hid itself stays hidden.
+void show(QWidget *w, bool on)
+{
+    if (!on && !w->isHidden()) {
+        w->setProperty("searchHidden", true);
+        w->hide();
+    } else if (on && w->property("searchHidden").toBool()) {
+        w->setProperty("searchHidden", false);
+        w->show();
+    }
+}
+void show(QLayoutItem *item, bool on)
+{
+    if (QWidget *w = item->widget())
+        show(w, on);
+    else if (QLayout *l = item->layout())
+        for (int i = 0; i < l->count(); ++i)
+            show(l->itemAt(i), on);
+}
+
+bool holds(const QString &text, const QStringList &needles)
+{
+    for (const QString &n : needles)
+        if (!text.contains(n, Qt::CaseInsensitive))
+            return false;
+    return true;
+}
+
+} // namespace
+
+void filter(QWidget *content, const QString &text)
+{
+    const QStringList needles = text.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    for (QWidget *card : content->findChildren<QWidget *>(QStringLiteral("statCard"), Qt::FindDirectChildrenOnly)) {
+        QLayout *rows = card->layout();
+        if (!rows || rows->count() == 0)
+            continue;
+        QString title;
+        words(rows->itemAt(0), title);
+        const bool wholeCard = !needles.isEmpty() && holds(title, needles);
+        // Rows: one that starts with a setting's name, and what follows it
+        // until the next (an equalizer's sliders, a link under a row).
+        QList<QList<QLayoutItem *>> groups;
+        for (int i = 1; i < rows->count(); ++i) {
+            QLayoutItem *item = rows->itemAt(i);
+            if (groups.isEmpty() || startsRow(item))
+                groups.append(QList<QLayoutItem *>());
+            groups.last().append(item);
+        }
+        bool any = needles.isEmpty() || wholeCard;
+        for (const auto &group : groups) {
+            QString said = title;
+            for (QLayoutItem *item : group)
+                words(item, said);
+            const bool on = needles.isEmpty() || wholeCard || holds(said, needles);
+            any = any || on;
+            for (QLayoutItem *item : group)
+                show(item, on);
+        }
+        show(card, any);
+    }
+}
+
+bool anyShown(QWidget *content)
+{
+    for (QWidget *card : content->findChildren<QWidget *>(QStringLiteral("statCard"), Qt::FindDirectChildrenOnly))
+        if (!card->isHidden())
+            return true;
+    return false;
+}
+
+} // namespace settingsearch
 
 namespace performance {
 
@@ -642,7 +757,7 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
     addRow(playback, "Lower quality on a slow connection",
            "When a video keeps stopping to load, step down to 720p, then 480p, until mpv is closed.", m_autoQuality);
     // For those who don't want it at all (Batin, 2026-12-05).
-    auto *recommended = new ToggleSwitch;
+    auto *recommended = m_recommended = new ToggleSwitch;
     recommended->setChecked(QSettings().value("recommended/shown", true).toBool());
     connect(recommended, &QAbstractButton::toggled, this, [this](bool on) {
         QSettings().setValue("recommended/shown", on);
@@ -1116,11 +1231,13 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
             connect(b, &QPushButton::clicked, this, [=] { theme::setAccent(*app, b->property("accent").value<QColor>()); show(); });
         connect(pick, &QPushButton::clicked, this, [=] {
             const QColor start = theme::customAccent().isValid() ? theme::customAccent() : theme::accent();
-            const QColor chosen = ghost::getColor(start, this, "Accent colour");
-            if (chosen.isValid()) {
-                theme::setAccent(*app, chosen);
-                show();
-            }
+            // The app takes each colour as it is picked; Cancel puts back
+            // the one before (Batin, 2026-12-06).
+            const QColor before = theme::customAccent();
+            const QColor chosen = ghost::getColor(start, this, "Accent colour",
+                                                  [app](const QColor &c) { theme::setAccent(*app, c); });
+            theme::setAccent(*app, chosen.isValid() ? chosen : before);
+            show();
         });
         row->addStretch();
         addRow(look, "Accent colour", "Buttons, the playing song, bars and links. Theme keeps the theme's own; Custom takes any RGB or hex.", box);
@@ -1324,7 +1441,26 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
     auto *box = new QVBoxLayout(content);
     box->setContentsMargins(28, 22, 28, 24);
     box->setSpacing(16);
-    box->addWidget(title);
+    // A search over the settings (Batin, 2026-12-06: "I can't find the one
+    // I'm looking for, sometimes even I"): the rows whose name, line or
+    // choices hold every word typed stay, with their cards.
+    auto *find = new QLineEdit;
+    find->setPlaceholderText(QStringLiteral("Search settings"));
+    find->setClearButtonEnabled(true);
+    find->setFixedWidth(280);
+    theme::style(find, QStringLiteral(
+        "QLineEdit { background: @card; color: @textBright; border: 1px solid @line; border-radius: 17px;"
+        " padding: 7px 14px; font-size: 10.5pt; }"
+        "QLineEdit:focus { border-color: @accent; }"));
+    auto *top = new QHBoxLayout;
+    top->addWidget(title);
+    top->addStretch(1);
+    top->addWidget(find, 0, Qt::AlignVCenter);
+    auto *nothing = new QLabel(QStringLiteral("No setting matches that."));
+    nothing->setObjectName("statLabel");
+    nothing->hide();
+    box->addLayout(top);
+    box->addWidget(nothing);
     box->addWidget(playbackCard);
     box->addWidget(signInCard);
     box->addWidget(windowCard);
@@ -1349,6 +1485,10 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
     box->addWidget(buildBackup());
     box->addLayout(footer);
     box->addStretch();
+    connect(find, &QLineEdit::textChanged, this, [content, nothing](const QString &text) {
+        settingsearch::filter(content, text);
+        nothing->setVisible(!text.trimmed().isEmpty() && !settingsearch::anyShown(content));
+    });
     auto *scroll = new QScrollArea;
     scroll->setWidget(content);
     scroll->setWidgetResizable(true);
@@ -1471,6 +1611,11 @@ void SettingsPage::saveCookiesBrowser()
 void SettingsPage::load()
 {
     m_loading = true;
+    {
+        // The sheet's own close button turns it off too (1.7.9).
+        const QSignalBlocker quiet(m_recommended);
+        m_recommended->setChecked(QSettings().value("recommended/shown", true).toBool());
+    }
     const QFileInfo jar(QFileInfo(mpvconf::path()).absolutePath() + QStringLiteral("/cookies.txt"));
     m_cookiesFile->setText(jar.exists()
         ? QStringLiteral("Found, saved %1. mpv says so when it expires.")

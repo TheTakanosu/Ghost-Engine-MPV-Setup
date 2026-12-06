@@ -2713,10 +2713,23 @@ void MainWindow::showPlaylistMenu(int index, const QPoint &at)
     menu.addAction("Change cover...", this, [this, index] { chooseCover(index); });
     const QString colorKey = "headerColor/" + QFileInfo(path).fileName();
     menu.addAction("Header colour...", this, [this, index, colorKey] {
-        const QColor now = QSettings().value(colorKey).value<QColor>();
-        const QColor picked = ghost::getColor(now.isValid() ? now : theme::accent(), this, "Header colour");
-        if (!picked.isValid())
+        // From the colour the header shows (the cover's when none was chosen,
+        // not the accent: Batin, 2026-12-06), and the open list's header
+        // follows the pick as it is made; Cancel puts it back.
+        const QColor saved = QSettings().value(colorKey).value<QColor>();
+        const QColor start = saved.isValid() ? saved
+                                             : listheader::coverTint(coversFor(index), m_library.playlists().value(index).name);
+        auto *header = static_cast<PlaylistHeader *>(m_playlistCover);
+        const bool live = index == m_open;
+        const QColor picked = ghost::getColor(start, this, "Header colour", [header, live](const QColor &c) {
+            if (live)
+                header->setTint(c);
+        });
+        if (!picked.isValid()) {
+            if (live)
+                header->setTint(saved);
             return;
+        }
         QSettings().setValue(colorKey, picked);
         if (index == m_open)
             static_cast<PlaylistHeader *>(m_playlistCover)->setTint(picked);
@@ -11015,7 +11028,20 @@ QWidget *MainWindow::buildRecommended()
     head->addWidget(m_recStatus);
     head->addStretch();
     head->addWidget(m_recRefresh);
-    head->addSpacing(20);
+    // Off from the sheet itself, not only in Settings (Batin, 2026-12-06:
+    // "did we add a close button? I couldn't find it").
+    auto *recClose = new QPushButton(QString(QChar(0xE8BB)));
+    recClose->setObjectName("glyph");
+    recClose->setCursor(Qt::PointingHandCursor);
+    recClose->setToolTip("Turn off recommendations (Settings > Playback turns them back on)");
+    connect(recClose, &QPushButton::clicked, this, [this] {
+        QSettings().setValue("recommended/shown", false);
+        updateRecCard();
+        toast("Recommendations off. Settings > Playback turns them back on.");
+    });
+    head->addSpacing(12);
+    head->addWidget(recClose);
+    head->addSpacing(14);
     column->addLayout(head);
     m_recList = new QListWidget;
     m_recList->setObjectName("songs");

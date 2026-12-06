@@ -626,7 +626,9 @@ const QList<QPair<QString, QStringList>> &allNotes()
         }},
         {QStringLiteral("1.7.9"), {
             "Questions, warnings and text boxes now look like the app instead of Windows: dark and round, over the app's window, dragged from anywhere.",
-            "A new colour picker for the accent, a playlist's header and the lyrics card: pick in the colour area, type a hex, or click a ready colour.",
+            "A new colour picker for the accent, a playlist's header and the lyrics card: pick in the colour area, type a hex, or click a ready colour. It starts from the colour you see, the header and the accent change as you pick, and Cancel puts them back.",
+            "Search settings: type at the top of Settings to see only the settings that match.",
+            "Recommended has a close button: it turns the sheet off (Settings > Playback brings it back).",
             "Settings > YouTube sign-in says which browsers work: Opera GX does; Chrome and Edge lock their cookies, so use Google Takeout for those.",
         }},
     };

@@ -5,6 +5,7 @@
 #include <QLineEdit>
 #include <QList>
 #include <QMessageBox>
+#include <functional>
 
 class QLabel;
 class QPushButton;
@@ -85,7 +86,11 @@ QString getMultiLineText(QWidget *parent, const QString &title, const QString &l
 
 // QColorDialog::getColor's place: a colour area, a hue strip, hex and ready
 // colours. An invalid colour when cancelled, as Qt's.
-QColor getColor(const QColor &initial, QWidget *parent, const QString &title);
+// preview, if given, sees the colour being picked once the pointer rests
+// (150 ms), so the page can show it; on Cancel the caller puts the old one
+// back.
+QColor getColor(const QColor &initial, QWidget *parent, const QString &title,
+                const std::function<void(const QColor &)> &preview = {});
 
 // Places a window over its parent's window, inside that window's screen.
 void placeOver(QWidget *window, QWidget *parent);

@@ -113,6 +113,7 @@ public:
     void load();
 
 private:
+    class ToggleSwitch *m_recommended = nullptr;
     QWidget *buildBackup();
     QComboBox *m_video;
     ToggleSwitch *m_autoQuality;

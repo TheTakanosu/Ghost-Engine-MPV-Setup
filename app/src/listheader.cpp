@@ -32,16 +32,7 @@ void PlaylistHeader::paintEvent(QPaintEvent *)
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     const QVector<QPixmap> covers = m_source();
-    QColor tint = theme::placeholderFor(m_name);
-    if (m_tint.isValid()) {
-        tint = m_tint;
-    } else if (!covers.isEmpty() && !covers.first().isNull()) {
-        // The first cover's average colour, kept dark enough for white
-        // text on top.
-        const QColor avg = covers.first().toImage()
-            .scaled(1, 1, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).pixelColor(0, 0);
-        tint = QColor::fromHsv(avg.hsvHue(), qMin(avg.hsvSaturation(), 150), qBound(70, avg.value(), 120));
-    }
+    QColor tint = m_tint.isValid() ? m_tint : listheader::coverTint(covers, m_name);
     // On a light theme the title is dark, so the wash is a pale tint of
     // the same colour instead.
     if (theme::c().light)
@@ -66,6 +57,15 @@ void PlaylistHeader::paintEvent(QPaintEvent *)
 }
 
 namespace listheader {
+
+QColor coverTint(const QVector<QPixmap> &covers, const QString &name)
+{
+    if (covers.isEmpty() || covers.first().isNull())
+        return theme::placeholderFor(name);
+    const QColor avg = covers.first().toImage()
+        .scaled(1, 1, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).pixelColor(0, 0);
+    return QColor::fromHsv(avg.hsvHue(), qMin(avg.hsvSaturation(), 150), qBound(70, avg.value(), 120));
+}
 
 int tall() { return qRound(kHeaderTall * theme::zoom()); }
 int folded() { return qRound(kHeaderShort * theme::zoom()); }

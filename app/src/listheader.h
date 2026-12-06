@@ -37,6 +37,11 @@ private:
 
 namespace listheader {
 
+// The colour a header shows for these covers when none was chosen: the
+// first cover's average, kept dark enough for white text (before the light
+// theme's paling). The Header colour picker starts from it.
+QColor coverTint(const QVector<QPixmap> &covers, const QString &name);
+
 // The header's height at the top of the songs and once they are scrolled,
 // at the zoom.
 int tall();

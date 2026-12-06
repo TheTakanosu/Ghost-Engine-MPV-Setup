@@ -20,6 +20,7 @@
 #include <QScreen>
 #include <QScrollBar>
 #include <QShowEvent>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace ghost {
@@ -749,6 +750,19 @@ public:
     }
 
     QColor colour() const { return m_colour; }
+    void setPreview(const std::function<void(const QColor &)> &preview)
+    {
+        m_preview = preview;
+        if (!m_previewSoon) {
+            m_previewSoon = new QTimer(this);
+            m_previewSoon->setSingleShot(true);
+            m_previewSoon->setInterval(150);
+            connect(m_previewSoon, &QTimer::timeout, this, [this] {
+                if (m_preview)
+                    m_preview(m_colour);
+            });
+        }
+    }
 
 protected:
     void paintEvent(QPaintEvent *) override { paintCard(this); }
@@ -772,6 +786,11 @@ private:
     }
     void shown(bool writeHex)
     {
+        // Once the pointer rests: the accent restyles the whole app (about a
+        // second, measured 2026-12-06), so doing it on every move of a drag
+        // would stall the drag.
+        if (m_previewSoon)
+            m_previewSoon->start();
         m_area->setHsv(m_hue->hue(), m_area->saturation(), m_area->value());
         m_swatch->setColour(m_colour);
         if (writeHex)
@@ -783,13 +802,18 @@ private:
     QLineEdit *m_hex;
     Swatch *m_swatch;
     QColor m_colour;
+    std::function<void(const QColor &)> m_preview;
+    QTimer *m_previewSoon = nullptr;
 };
 
 } // namespace
 
-QColor getColor(const QColor &initial, QWidget *parent, const QString &title)
+QColor getColor(const QColor &initial, QWidget *parent, const QString &title,
+                const std::function<void(const QColor &)> &preview)
 {
     ColourDialog dialog(initial, parent, title);
+    if (preview)
+        dialog.setPreview(preview);
     if (dialog.exec() != QDialog::Accepted)
         return QColor();
     QColor c = dialog.colour();
