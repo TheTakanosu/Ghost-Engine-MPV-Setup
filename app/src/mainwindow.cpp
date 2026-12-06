@@ -2714,7 +2714,7 @@ void MainWindow::showPlaylistMenu(int index, const QPoint &at)
     const QString colorKey = "headerColor/" + QFileInfo(path).fileName();
     menu.addAction("Header colour...", this, [this, index, colorKey] {
         const QColor now = QSettings().value(colorKey).value<QColor>();
-        const QColor picked = QColorDialog::getColor(now.isValid() ? now : theme::accent(), this, "Header colour");
+        const QColor picked = ghost::getColor(now.isValid() ? now : theme::accent(), this, "Header colour");
         if (!picked.isValid())
             return;
         QSettings().setValue(colorKey, picked);

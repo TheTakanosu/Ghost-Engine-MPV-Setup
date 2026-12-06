@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QColor>
 #include <QDialog>
 #include <QLineEdit>
 #include <QList>
@@ -81,6 +82,10 @@ QString getText(QWidget *parent, const QString &title, const QString &label,
 QString getMultiLineText(QWidget *parent, const QString &title, const QString &label, const QString &text = QString(),
                          bool *ok = nullptr, Qt::WindowFlags flags = Qt::WindowFlags(),
                          Qt::InputMethodHints hints = Qt::ImhNone);
+
+// QColorDialog::getColor's place: a colour area, a hue strip, hex and ready
+// colours. An invalid colour when cancelled, as Qt's.
+QColor getColor(const QColor &initial, QWidget *parent, const QString &title);
 
 // Places a window over its parent's window, inside that window's screen.
 void placeOver(QWidget *window, QWidget *parent);

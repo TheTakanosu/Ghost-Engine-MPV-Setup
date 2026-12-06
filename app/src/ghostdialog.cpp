@@ -5,11 +5,16 @@
 #include <QAbstractButton>
 #include <QAbstractScrollArea>
 #include <QApplication>
+#include <functional>
+#include <QGridLayout>
+#include <QLinearGradient>
+#include <QRegularExpressionValidator>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScreen>
@@ -510,6 +515,279 @@ QString getMultiLineText(QWidget *parent, const QString &title, const QString &p
     if (ok)
         *ok = accepted;
     return accepted ? field->toPlainText() : QString();
+}
+
+
+// ---- colour ----
+
+namespace {
+
+// Saturation left to right, brightness top to bottom, for one hue.
+class ColourArea : public QWidget {
+public:
+    std::function<void()> onChange;
+    explicit ColourArea(QWidget *parent = nullptr) : QWidget(parent)
+    {
+        setFixedSize(300, 190);
+        setCursor(Qt::CrossCursor);
+    }
+    void setHsv(qreal h, qreal s, qreal v) { m_h = h; m_s = s; m_v = v; update(); }
+    qreal saturation() const { return m_s; }
+    qreal value() const { return m_v; }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        QPainterPath clip;
+        clip.addRoundedRect(QRectF(rect()), 10, 10);
+        p.setClipPath(clip);
+        p.fillRect(rect(), QColor::fromHsvF(qMax<qreal>(0, m_h), 1, 1));
+        QLinearGradient white(0, 0, width(), 0);
+        white.setColorAt(0, Qt::white);
+        white.setColorAt(1, QColor(255, 255, 255, 0));
+        p.fillRect(rect(), white);
+        QLinearGradient black(0, 0, 0, height());
+        black.setColorAt(0, QColor(0, 0, 0, 0));
+        black.setColorAt(1, Qt::black);
+        p.fillRect(rect(), black);
+        p.setClipping(false);
+        const QPointF at(m_s * (width() - 1), (1 - m_v) * (height() - 1));
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(Qt::black, 3));
+        p.drawEllipse(at, 7, 7);
+        p.setPen(QPen(Qt::white, 1.6));
+        p.drawEllipse(at, 7, 7);
+    }
+    void mousePressEvent(QMouseEvent *e) override { pick(e->position()); }
+    void mouseMoveEvent(QMouseEvent *e) override
+    {
+        if (e->buttons() & Qt::LeftButton)
+            pick(e->position());
+    }
+
+private:
+    void pick(const QPointF &at)
+    {
+        m_s = qBound<qreal>(0, at.x() / (width() - 1), 1);
+        m_v = 1 - qBound<qreal>(0, at.y() / (height() - 1), 1);
+        update();
+        if (onChange)
+            onChange();
+    }
+    qreal m_h = 0, m_s = 1, m_v = 1;
+};
+
+// The hue, left to right.
+class HueStrip : public QWidget {
+public:
+    std::function<void()> onChange;
+    explicit HueStrip(QWidget *parent = nullptr) : QWidget(parent)
+    {
+        setFixedSize(300, 16);
+        setCursor(Qt::PointingHandCursor);
+    }
+    void setHue(qreal h) { m_h = qMax<qreal>(0, h); update(); }
+    qreal hue() const { return m_h; }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        QLinearGradient g(0, 0, width(), 0);
+        for (int i = 0; i <= 6; ++i)
+            g.setColorAt(i / 6.0, QColor::fromHsvF(qMin(i / 6.0, 0.9999), 1, 1));
+        QPainterPath bar;
+        bar.addRoundedRect(QRectF(rect()).adjusted(0, 3, 0, -3), 5, 5);
+        p.fillPath(bar, g);
+        const qreal x = m_h * (width() - 1);
+        p.setPen(QPen(Qt::black, 3));
+        p.setBrush(QColor::fromHsvF(qMin(m_h, 0.9999), 1, 1));
+        p.drawEllipse(QPointF(qBound<qreal>(7, x, width() - 8), height() / 2.0), 7, 7);
+        p.setPen(QPen(Qt::white, 1.6));
+        p.drawEllipse(QPointF(qBound<qreal>(7, x, width() - 8), height() / 2.0), 7, 7);
+    }
+    void mousePressEvent(QMouseEvent *e) override { pick(e->position().x()); }
+    void mouseMoveEvent(QMouseEvent *e) override
+    {
+        if (e->buttons() & Qt::LeftButton)
+            pick(e->position().x());
+    }
+
+private:
+    void pick(qreal x)
+    {
+        m_h = qBound<qreal>(0, x / (width() - 1), 0.9999);
+        update();
+        if (onChange)
+            onChange();
+    }
+    qreal m_h = 0;
+};
+
+// Old colour on the left, the new one on the right.
+class Swatch : public QWidget {
+public:
+    Swatch(const QColor &old, QWidget *parent = nullptr) : QWidget(parent), m_old(old), m_new(old) { setFixedSize(72, 34); }
+    void setColour(const QColor &c) { m_new = c; update(); }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        QPainterPath all;
+        all.addRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 8, 8);
+        p.setClipPath(all);
+        p.fillRect(QRect(0, 0, width() / 2, height()), m_old);
+        p.fillRect(QRect(width() / 2, 0, width() - width() / 2, height()), m_new);
+        p.setClipping(false);
+        p.setPen(QPen(theme::c().line, 1));
+        p.setBrush(Qt::NoBrush);
+        p.drawPath(all);
+    }
+
+private:
+    QColor m_old, m_new;
+};
+
+class ColourDialog : public QDialog {
+public:
+    ColourDialog(const QColor &initial, QWidget *parent, const QString &title) : QDialog(parent)
+    {
+        frameless(this);
+        setWindowTitle(title);
+        const QColor start = initial.isValid() ? initial : QColor(Qt::white);
+        auto *box = new QVBoxLayout(this);
+        box->setContentsMargins(24, 18, 24, 20);
+        box->setSpacing(0);
+        box->addWidget(label(title, 13, theme::c().textBright, QFont::DemiBold));
+        box->addSpacing(14);
+        m_area = new ColourArea;
+        m_hue = new HueStrip;
+        box->addWidget(m_area);
+        box->addSpacing(10);
+        box->addWidget(m_hue);
+        box->addSpacing(12);
+
+        // Ready colours: Spotify-ish greens and the usual hues, then greys.
+        auto *ready = new QGridLayout;
+        ready->setHorizontalSpacing(6);
+        ready->setVerticalSpacing(6);
+        const QList<QColor> colours{
+            QColor("#1ed760"), QColor("#2e77d0"), QColor("#8d67ab"), QColor("#e91429"), QColor("#f59b23"),
+            QColor("#ffc864"), QColor("#27856a"), QColor("#509bf5"), QColor("#af2896"), QColor("#e8115b"),
+            QColor("#ffffff"), QColor("#b3b3b3"), QColor("#535353"), QColor("#282828"), QColor("#000000")};
+        for (int i = 0; i < colours.size(); ++i) {
+            auto *b = new QPushButton;
+            b->setCursor(Qt::PointingHandCursor);
+            b->setToolTip(colours[i].name());
+            b->setStyleSheet(QStringLiteral("QPushButton { background: %1; border: 1px solid %2; border-radius: 6px;"
+                                            " min-width: 52px; max-width: 52px; min-height: 22px; max-height: 22px; }"
+                                            "QPushButton:hover { border: 2px solid %3; }")
+                                 .arg(colours[i].name(), theme::c().line.name(), theme::c().textBright.name()));
+            const QColor c = colours[i];
+            connect(b, &QPushButton::clicked, this, [this, c] { setColour(c); });
+            ready->addWidget(b, i / 5, i % 5);
+        }
+        box->addLayout(ready);
+        box->addSpacing(14);
+
+        m_hex = new QLineEdit;
+        m_hex->setValidator(new QRegularExpressionValidator(QRegularExpression(QStringLiteral("#?[0-9A-Fa-f]{0,6}")), m_hex));
+        m_hex->setFixedWidth(110);
+        theme::style(m_hex, QStringLiteral(
+            "QLineEdit { background: @card; color: @textBright; border: 1px solid @line; border-radius: 8px;"
+            " padding: 6px 10px; font-size: 10.5pt; }"
+            "QLineEdit:focus { border-color: @accent; }"));
+        m_swatch = new Swatch(start);
+        auto *hexRow = new QHBoxLayout;
+        hexRow->setSpacing(10);
+        hexRow->addWidget(label(QStringLiteral("Hex"), 10.5, theme::c().textBody), 0);
+        hexRow->addWidget(m_hex);
+        hexRow->addStretch(1);
+        hexRow->addWidget(m_swatch);
+        box->addLayout(hexRow);
+        box->addSpacing(16);
+
+        auto *cancel = new QPushButton("Cancel");
+        auto *ok = new QPushButton("OK");
+        styleButton(cancel, false);
+        styleButton(ok, true);
+        ok->setDefault(true);
+        connect(ok, &QPushButton::clicked, this, &QDialog::accept);
+        connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+        auto *row = new QHBoxLayout;
+        row->setSpacing(8);
+        row->addStretch(1);
+        row->addWidget(ok);
+        row->addWidget(cancel);
+        box->addLayout(row);
+
+        m_area->onChange = [this] {
+            m_colour = QColor::fromHsvF(m_hue->hue(), m_area->saturation(), m_area->value());
+            shown(true);
+        };
+        m_hue->onChange = m_area->onChange;
+        connect(m_hex, &QLineEdit::textEdited, this, [this](const QString &text) {
+            QString t = text.startsWith(QLatin1Char('#')) ? text : QLatin1Char('#') + text;
+            if (t.size() != 7)
+                return;
+            const QColor c(t);
+            if (c.isValid())
+                setColour(c, false);
+        });
+        setColour(start);
+    }
+
+    QColor colour() const { return m_colour; }
+
+protected:
+    void paintEvent(QPaintEvent *) override { paintCard(this); }
+    void showEvent(QShowEvent *event) override
+    {
+        QDialog::showEvent(event);
+        placeOver(this, parentWidget());
+    }
+
+private:
+    void setColour(const QColor &c, bool writeHex = true)
+    {
+        m_colour = c;
+        float h, s, v;
+        c.getHsvF(&h, &s, &v);
+        // A grey has no hue: keep the strip where it was.
+        if (h >= 0)
+            m_hue->setHue(h);
+        m_area->setHsv(m_hue->hue(), s, v);
+        shown(writeHex);
+    }
+    void shown(bool writeHex)
+    {
+        m_area->setHsv(m_hue->hue(), m_area->saturation(), m_area->value());
+        m_swatch->setColour(m_colour);
+        if (writeHex)
+            m_hex->setText(m_colour.name());
+    }
+
+    ColourArea *m_area;
+    HueStrip *m_hue;
+    QLineEdit *m_hex;
+    Swatch *m_swatch;
+    QColor m_colour;
+};
+
+} // namespace
+
+QColor getColor(const QColor &initial, QWidget *parent, const QString &title)
+{
+    ColourDialog dialog(initial, parent, title);
+    if (dialog.exec() != QDialog::Accepted)
+        return QColor();
+    QColor c = dialog.colour();
+    return c.toRgb();
 }
 
 } // namespace ghost

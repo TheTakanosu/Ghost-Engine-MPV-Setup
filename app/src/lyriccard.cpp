@@ -3,6 +3,7 @@
 
 #include "icons.h"
 #include "settings.h"
+#include "ghostdialog.h"
 #include "theme.h"
 
 #include <QAbstractItemView>
@@ -748,7 +749,7 @@ LyricCardDialog::LyricCardDialog(const QString &lines, const QString &title, con
     connect(m_align, &QButtonGroup::idClicked, this, &LyricCardDialog::refresh);
     connect(m_ground, &QComboBox::activated, this, [this](int index) {
         if (index == int(Ground::Colour)) {
-            const QColor picked = QColorDialog::getColor(m_spec.colour, this, QStringLiteral("Background colour"));
+            const QColor picked = ghost::getColor(m_spec.colour, this, QStringLiteral("Background colour"));
             if (!picked.isValid()) {
                 const QSignalBlocker quiet(m_ground);
                 m_ground->setCurrentIndex(m_lastGround);

@@ -1110,7 +1110,7 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
             connect(b, &QPushButton::clicked, this, [=] { theme::setAccent(*app, b->property("accent").value<QColor>()); show(); });
         connect(pick, &QPushButton::clicked, this, [=] {
             const QColor start = theme::customAccent().isValid() ? theme::customAccent() : theme::accent();
-            const QColor chosen = QColorDialog::getColor(start, this, "Accent colour");
+            const QColor chosen = ghost::getColor(start, this, "Accent colour");
             if (chosen.isValid()) {
                 theme::setAccent(*app, chosen);
                 show();
