@@ -59,6 +59,23 @@ struct ChannelPage {
     QString next;        // the next page's token, empty at the end
 };
 
+// A video's comment (1.8.0, read only), and a page of them: the next page's
+// token, empty at the end. A reply has no repliesToken of its own.
+struct Comment {
+    QString author;        // "@handle"
+    QString avatar;
+    QString text;
+    QString published;     // "2 years ago (edited)"
+    QString likes;         // "110K", empty when none
+    QString replies;       // "759", empty when none
+    QString repliesToken;
+    bool creator = false;  // the video's own channel
+};
+struct CommentsPage {
+    QVector<Comment> comments;
+    QString next;
+};
+
 // A channel's About: all of its description, its links, when it started.
 struct ChannelAbout {
     QString description;
@@ -148,6 +165,12 @@ public:
     void channelAbout(const QString &token, std::function<void(ChannelAbout)> done);
     // The channel's stream on air now, or an empty item (no id) when none.
     void liveNow(const QString &channelId, std::function<void(Item)> done);
+
+    // A video's top comments, 20 at a time; commentsPage with a page's next
+    // (or a comment's repliesToken) brings the rest. Nothing is written or
+    // liked: the app only reads them.
+    void comments(const QString &videoId, std::function<void(CommentsPage)> done);
+    void commentsPage(const QString &token, std::function<void(CommentsPage)> done);
 
     // The region results are ranked for (Turkish songs first in Turkey).
     void setRegion(const QString &countryCode) { m_region = countryCode; }

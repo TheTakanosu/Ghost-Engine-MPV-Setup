@@ -120,6 +120,10 @@ public:
     // The description, and a line over it such as "1,234 views · Oct 2, 2026".
     // meta: short ("607K views · 1d ago"); fullMeta, when the box is opened.
     void setDescription(const QString &text, const QString &meta = {}, const QString &fullMeta = {});
+    // The comments under the description (1.8.0): set per video by the
+    // window, which also gives them their YouTube requests.
+    class CommentsView *comments() const { return m_comments; }
+    void checkComments();
     // What mpv says: position and length in seconds, paused or not, its
     // tracks (for the subtitles menu), the height cap, the speed, the
     // volume and the picture's shape.
@@ -274,6 +278,7 @@ private:
     QPushButton *m_youtube;
     QPushButton *m_popOut = nullptr;
     QPushButton *m_toAudio = nullptr;
+    class CommentsView *m_comments = nullptr;
     QWidget *m_card;            // the description's box
     QLabel *m_meta;
     QTextBrowser *m_description = nullptr;

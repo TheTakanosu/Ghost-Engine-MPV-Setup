@@ -1,6 +1,8 @@
 #include "elidedlabel.h"
 #include "videopage.h"
 
+#include "commentsview.h"
+
 #include "icons.h"
 #include "theme.h"
 #include "tiles.h"
@@ -26,6 +28,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScrollArea>
+#include <QSettings>
 #include <QScreen>
 #include <QScrollBar>
 #include <QSlider>
@@ -1231,6 +1234,8 @@ VideoPage::VideoPage(QWidget *parent) : QWidget(parent)
     info->addLayout(buttons);
     info->addSpacing(6);
     info->addWidget(m_card);
+    m_comments = new CommentsView;
+    info->addWidget(m_comments);
 
     // The whole page scrolls, as YouTube's does: the picture goes up and out
     // of view while the description and the list are read.
@@ -1249,6 +1254,7 @@ VideoPage::VideoPage(QWidget *parent) : QWidget(parent)
         // Six rows or so before the end, so the next ones are there in time.
         if (onNearEnd && value >= m_page->verticalScrollBar()->maximum() - int(500 * theme::zoom()))
             onNearEnd();
+        checkComments();
     });
 
     m_listName = new ElidedLabel;
@@ -1757,6 +1763,14 @@ void VideoPage::setPlaying(const QString &target, const QString &title, const QS
 {
     if (link != m_link)
         setDescription(QString());
+    // Its comments, unless Settings turned them off.
+    {
+        QString id = ytmusic::videoIdIn(link);
+        if (id.isEmpty())
+            id = ytmusic::videoIdIn(target);
+        m_comments->setVideo(QSettings().value("video/comments", true).toBool() ? id : QString());
+        QTimer::singleShot(0, this, &VideoPage::checkComments);
+    }
     m_title->setText(title);
     if (!channel.isEmpty() || link != m_link)
         m_channel->setText(channel);
@@ -2393,4 +2407,14 @@ void VideoPage::fitPlayer()
     const int width = viewWidth - m.left() - m.right() - (m_cinema || m_stacked ? 0 : kSideWidth + 20);
     const int under = m_cinema ? 120 : m_under;
     m_player->setFixedHeight(qMax(180, qMin(width * 9 / 16, viewHeight - under - m.top() - m.bottom())));
+}
+
+void VideoPage::checkComments()
+{
+    // Where the comments are against the bottom of what the page shows.
+    if (!m_comments || !m_comments->isVisible())
+        return;
+    const int view = m_page->viewport()->height();
+    const int top = m_comments->mapTo(m_page->viewport(), QPoint(0, 0)).y();
+    m_comments->seen(top - view, top + m_comments->height() - view);
 }

@@ -8,6 +8,7 @@
 
 #include "equalizer.h"
 #include "island.h"
+#include "commentsview.h"
 #include "listheader.h"
 #include "searchpopup.h"
 
@@ -463,6 +464,13 @@ MainWindow::MainWindow()
     m_lyricsView = new LyricsView;
     m_pages->addWidget(m_lyricsView);
     m_videoPage = new VideoPage;
+    // Comments (1.8.0) are asked for with the client that reads channels.
+    m_videoPage->comments()->fetchFirst = [this](const QString &id, CommentsView::Done done) {
+        m_ytClient.comments(id, done);
+    };
+    m_videoPage->comments()->fetchMore = [this](const QString &token, CommentsView::Done done) {
+        m_ytClient.commentsPage(token, done);
+    };
     m_pages->addWidget(m_videoPage);
     m_profilePage = new ProfilePage;
     m_profilePage->onMoreHistory = [this] {

@@ -980,6 +980,13 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
     // Batın, 2026-11-08: the corner player coming up by itself on every
     // switch got in the way; it is a choice now.
     m_miniOnLeave = new ToggleSwitch;
+    // Comments under a video (1.8.0): read only, loaded when scrolled to.
+    auto *comments = new ToggleSwitch;
+    comments->setChecked(QSettings().value("video/comments", true).toBool());
+    connect(comments, &QAbstractButton::toggled, this, [](bool on) { QSettings().setValue("video/comments", on); });
+    addRow(window, "Comments under videos",
+           "The top comments under a video's description, loaded when you scroll to them. Read only: nothing is written "
+           "or liked. Takes effect from the next video.", comments);
     addRow(window, "Corner player when you leave a video",
            "On: going to another page keeps the video playing in a small window in the corner. "
            "Off: it goes on with its sound, and the mini player button on the video's page still opens one.",

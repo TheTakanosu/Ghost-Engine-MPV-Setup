@@ -459,6 +459,93 @@ Item lockupItem(const QJsonObject &row, bool channelLine)
 
 } // namespace
 
+namespace {
+
+// The first continuationCommand's token under a value: a reply list's, or
+// the way on at the end of a page.
+QString tokenIn(const QJsonValue &value)
+{
+    return first(value, "continuationCommand").value("token").toString();
+}
+
+Comment commentFrom(const QJsonObject &entity)
+{
+    const QJsonObject p = entity.value("properties").toObject();
+    const QJsonObject author = entity.value("author").toObject();
+    const QJsonObject toolbar = entity.value("toolbar").toObject();
+    Comment c;
+    c.author = author.value("displayName").toString();
+    c.avatar = author.value("avatarThumbnailUrl").toString();
+    c.creator = author.value("isCreator").toBool();
+    c.text = p.value("content").toObject().value("content").toString();
+    c.published = p.value("publishedTime").toString();
+    c.likes = toolbar.value("likeCountNotliked").toString().trimmed();
+    c.replies = toolbar.value("replyCount").toString().trimmed();
+    if (c.likes == QLatin1String("0"))
+        c.likes.clear();
+    if (c.replies == QLatin1String("0"))
+        c.replies.clear();
+    return c;
+}
+
+} // namespace
+
+void Client::comments(const QString &videoId, std::function<void(CommentsPage)> done)
+{
+    // The watch page's first answer holds the comments' section with the
+    // token that loads them (the browser asks for it as it scrolls there).
+    post("next", {{"videoId", videoId}}, [this, done](const QJsonObject &answer) {
+        QString token;
+        for (const QJsonObject &section : all(answer, "itemSectionRenderer"))
+            if (section.value("sectionIdentifier").toString() == QLatin1String("comment-item-section"))
+                token = tokenIn(section.value("contents"));
+        if (token.isEmpty()) {
+            done({});   // comments turned off, or none
+            return;
+        }
+        commentsPage(token, done);
+    }, true);
+}
+
+void Client::commentsPage(const QString &token, std::function<void(CommentsPage)> done)
+{
+    post("next", {{"continuation", token}}, [done](const QJsonObject &answer) {
+        // The words are kept apart from the list (frameworkUpdates), found
+        // by the key each row of the list names.
+        QHash<QString, QJsonObject> entities;
+        for (const QJsonObject &e : all(answer, "commentEntityPayload"))
+            entities.insert(e.value("key").toString(), e);
+        CommentsPage page;
+        for (const QJsonValue &endpoint : answer.value("onResponseReceivedEndpoints").toArray()) {
+            const QJsonObject o = endpoint.toObject();
+            const QJsonObject action = o.contains("reloadContinuationItemsCommand")
+                ? o.value("reloadContinuationItemsCommand").toObject()
+                : o.value("appendContinuationItemsAction").toObject();
+            for (const QJsonValue &v : action.value("continuationItems").toArray()) {
+                const QJsonObject item = v.toObject();
+                if (item.contains("continuationItemRenderer")) {
+                    page.next = tokenIn(item);
+                    continue;
+                }
+                // A thread wraps it twice (commentViewModel.commentViewModel),
+                // a reply once.
+                QJsonObject view = first(item, "commentViewModel");
+                if (view.contains("commentViewModel"))
+                    view = view.value("commentViewModel").toObject();
+                const QString key = view.value("commentKey").toString();
+                if (key.isEmpty() || !entities.contains(key))
+                    continue;
+                Comment c = commentFrom(entities.value(key));
+                if (item.contains("commentThreadRenderer"))
+                    c.repliesToken = tokenIn(item.value("commentThreadRenderer").toObject().value("replies"));
+                if (!c.text.isEmpty())
+                    page.comments << c;
+            }
+        }
+        done(page);
+    }, true);
+}
+
 void Client::related(const QString &videoId, std::function<void(QVector<Item>)> done)
 {
     relatedPage(videoId, {}, [done](QVector<Item> items, const QString &) { done(items); });
