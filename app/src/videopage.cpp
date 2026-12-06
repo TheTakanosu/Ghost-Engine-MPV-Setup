@@ -2422,8 +2422,14 @@ void VideoPage::fitPlayer()
     }
     // 16:9 for the width there is, short enough that the title and the
     // start of the description show under it; the rest scrolls into view.
-    if (!m_expanded)
+    // The comments (1.8.0) are in the same column but not what has to show
+    // under the picture: counted in, a long list of them shrank the player
+    // to its 180 px floor (Batin, 2026-12-07).
+    if (!m_expanded) {
         m_under = m_info->sizeHint().height();
+        if (m_comments && m_comments->isVisibleTo(m_info))
+            m_under -= m_comments->sizeHint().height() + qMax(0, m_info->layout()->spacing());
+    }
     const int width = viewWidth - m.left() - m.right() - (m_cinema || m_stacked ? 0 : kSideWidth + 20);
     const int under = m_cinema ? 120 : m_under;
     m_player->setFixedHeight(qMax(180, qMin(width * 9 / 16, viewHeight - under - m.top() - m.bottom())));
