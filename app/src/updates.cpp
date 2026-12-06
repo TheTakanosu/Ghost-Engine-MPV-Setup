@@ -679,6 +679,7 @@ const QList<QPair<QString, QStringList>> &allNotes()
             "The queue works like a list: click a song to pick it, Ctrl and Shift to pick more, Ctrl+A for all. Drag them to a new place, or press Delete to take them out.",
             "Double-click a song in the queue to play it: it slides up to Now playing.",
             "Watching a video faster than 1x, your Discord status keeps the right time instead of jumping.",
+            "With two screens, the app opens where you left it, even after an update; this window and Update's can be dragged from anywhere.",
         }},
     };
     return notes;
