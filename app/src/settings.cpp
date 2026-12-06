@@ -1231,13 +1231,13 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
             connect(b, &QPushButton::clicked, this, [=] { theme::setAccent(*app, b->property("accent").value<QColor>()); show(); });
         connect(pick, &QPushButton::clicked, this, [=] {
             const QColor start = theme::customAccent().isValid() ? theme::customAccent() : theme::accent();
-            // The app takes each colour as it is picked; Cancel puts back
-            // the one before (Batin, 2026-12-06).
-            const QColor before = theme::customAccent();
-            const QColor chosen = ghost::getColor(start, this, "Accent colour",
-                                                  [app](const QColor &c) { theme::setAccent(*app, c); });
-            theme::setAccent(*app, chosen.isValid() ? chosen : before);
-            show();
+            // Applied on OK only: restyling the app while picking froze it
+            // for a moment each time (Batin, 2026-12-06).
+            const QColor chosen = ghost::getColor(start, this, "Accent colour");
+            if (chosen.isValid()) {
+                theme::setAccent(*app, chosen);
+                show();
+            }
         });
         row->addStretch();
         addRow(look, "Accent colour", "Buttons, the playing song, bars and links. Theme keeps the theme's own; Custom takes any RGB or hex.", box);
@@ -1447,11 +1447,9 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
     auto *find = new QLineEdit;
     find->setPlaceholderText(QStringLiteral("Search settings"));
     find->setClearButtonEnabled(true);
-    find->setFixedWidth(280);
-    theme::style(find, QStringLiteral(
-        "QLineEdit { background: @card; color: @textBright; border: 1px solid @line; border-radius: 17px;"
-        " padding: 7px 14px; font-size: 10.5pt; }"
-        "QLineEdit:focus { border-color: @accent; }"));
+    // As small as Search in playlist (Batin: "why is it so big?").
+    find->setObjectName("songSearch");
+    find->setFixedWidth(qRound(240 * theme::zoom()));
     auto *top = new QHBoxLayout;
     top->addWidget(title);
     top->addStretch(1);

@@ -522,8 +522,8 @@ LyricCardDialog::LyricCardDialog(const QString &lines, const QString &title, con
         "QPushButton#cardButton { background: @raised; border: none; border-radius: 20px; padding: 0 22px;"
         "  min-height: 40px; max-height: 40px; color: @text; font-weight: 600; }"
         "QPushButton#cardButton:hover { background: @pressed; }"
-        "QPushButton#cardClose { background: transparent; border: none; border-radius: 16px; color: @muted;"
-        "  font-size: 13pt; min-width: 32px; max-width: 32px; min-height: 32px; max-height: 32px; }"
+        "QPushButton#cardClose { background: transparent; border: none; border-radius: 13px; color: @muted;"
+        "  font-size: 10pt; padding: 0; min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; }"
         "QPushButton#cardClose:hover { background: @raised; color: @text; }"
         "QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; border: none; }"));
 
@@ -693,6 +693,7 @@ LyricCardDialog::LyricCardDialog(const QString &lines, const QString &title, con
     heading->setObjectName("cardTitle");
     auto *closeX = new QPushButton(QString(QChar(0x2715)));
     closeX->setObjectName("cardClose");
+    closeX->setFixedSize(26, 26);   // its frame was bigger than the cross needs (Batin, 2026-12-06)
     closeX->setCursor(Qt::PointingHandCursor);
     auto *top = new QHBoxLayout;
     top->addWidget(heading, 1);

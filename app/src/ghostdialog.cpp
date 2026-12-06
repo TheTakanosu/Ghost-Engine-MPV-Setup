@@ -216,6 +216,7 @@ public:
             "QLineEdit, QPlainTextEdit { background: @card; color: @textBright; border: 1px solid @line;"
             " border-radius: 8px; padding: 6px 10px; font-size: 10.5pt; selection-background-color: @accent;"
             " selection-color: @onAccent; }"
+            "QLineEdit { padding: 0 10px; min-height: 32px; max-height: 32px; }"
             "QLineEdit:focus, QPlainTextEdit:focus { border-color: @accent; }"));
         box->addWidget(field);
         box->addSpacing(16);
@@ -704,10 +705,10 @@ public:
 
         m_hex = new QLineEdit;
         m_hex->setValidator(new QRegularExpressionValidator(QRegularExpression(QStringLiteral("#?[0-9A-Fa-f]{0,6}")), m_hex));
-        m_hex->setFixedWidth(110);
+        m_hex->setFixedWidth(92);
         theme::style(m_hex, QStringLiteral(
             "QLineEdit { background: @card; color: @textBright; border: 1px solid @line; border-radius: 8px;"
-            " padding: 6px 10px; font-size: 10.5pt; }"
+            " padding: 0 8px; font-size: 10pt; min-height: 28px; max-height: 28px; }"
             "QLineEdit:focus { border-color: @accent; }"));
         m_swatch = new Swatch(start);
         auto *hexRow = new QHBoxLayout;
