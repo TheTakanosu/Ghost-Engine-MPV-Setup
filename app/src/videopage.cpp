@@ -265,6 +265,12 @@ public:
     std::function<void()> clicked;
     std::function<void()> doubleClicked;
     std::function<void(QWheelEvent *)> wheeled;
+    // What lies on the picture (its controls, the up next card), put back
+    // over it after a click: Windows lifts the window clicked to the top,
+    // and the mask then lay over the controls and took their clicks. After
+    // a menu (1x, 1080p) closed by a click on the picture, the button stayed
+    // lit and a click on it paused the video instead (Batin, 2026-12-07).
+    std::function<void()> keepOthersOver;
 
     void reshape() { update(); }
     // The video page has just come up, opened by a double-click on a list:
@@ -288,8 +294,16 @@ protected:
         p.setCompositionMode(QPainter::CompositionMode_Source);
         p.fillPath(outside.subtracted(shape), theme::panel());   // the panel the page sits on
     }
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        QWidget::mousePressEvent(event);
+        if (keepOthersOver)
+            QTimer::singleShot(0, this, [this] { if (keepOthersOver) keepOthersOver(); });
+    }
     void mouseReleaseEvent(QMouseEvent *event) override
     {
+        if (keepOthersOver)
+            QTimer::singleShot(0, this, [this] { if (keepOthersOver) keepOthersOver(); });
         const bool quiet = m_quiet.isValid() && m_quiet.elapsed() < 600;
         if (event->button() == Qt::LeftButton && !quiet && !m_double && clicked)
             clicked();
@@ -1400,6 +1414,12 @@ void VideoPage::setOwner(QWidget *window)
         w->setParent(window, w->windowFlags());
     auto *catcher = static_cast<CornerMask *>(m_corners);
     catcher->clicked = [this] { if (onTogglePause) onTogglePause(); };
+    catcher->keepOthersOver = [this] {
+        for (QWidget *over : {m_controls, m_upNext})
+            if (over && over->isVisible())
+                SetWindowPos(reinterpret_cast<HWND>(over->winId()), HWND_TOP, 0, 0, 0, 0,
+                             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    };
     catcher->doubleClicked = [this] {
         // The first click of the two paused it.
         if (onTogglePause) onTogglePause();
