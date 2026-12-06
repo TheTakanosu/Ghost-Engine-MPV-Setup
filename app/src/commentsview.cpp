@@ -70,6 +70,7 @@ void CommentsView::setVideo(const QString &videoId)
     ++m_generation;
     m_video = videoId;
     m_next.clear();
+    m_heading->setText(QStringLiteral("Comments"));
     m_started = false;
     m_loading = false;
     while (QLayoutItem *item = m_list->takeAt(0)) {
@@ -110,6 +111,8 @@ void CommentsView::load(bool more)
         for (const ytmusic::Comment &c : page.comments)
             self->m_list->addWidget(self->row(c, false));
         self->m_next = page.next;
+        if (!more && !page.count.isEmpty())
+            self->m_heading->setText(QStringLiteral("Comments  ·  %1").arg(page.count));
         if (!more && page.comments.isEmpty()) {
             self->m_status->setText(QStringLiteral("No comments to show (they may be turned off)."));
         } else {

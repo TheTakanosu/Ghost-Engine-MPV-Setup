@@ -74,6 +74,7 @@ struct Comment {
 struct CommentsPage {
     QVector<Comment> comments;
     QString next;
+    QString count;   // the first page's "1,234": all of the video's, replies too
 };
 
 // A channel's About: all of its description, its links, when it started.

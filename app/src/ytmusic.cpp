@@ -503,7 +503,15 @@ void Client::comments(const QString &videoId, std::function<void(CommentsPage)> 
             done({});   // comments turned off, or none
             return;
         }
-        commentsPage(token, done);
+        // How many there are is the comments panel's title ("Comments 2.4M").
+        QString count;
+        for (const QJsonObject &panel : all(answer, "engagementPanelSectionListRenderer"))
+            if (panel.value("panelIdentifier").toString().contains(QLatin1String("comments")))
+                count = runs(first(panel.value("header"), "engagementPanelTitleHeaderRenderer").value("contextualInfo"));
+        commentsPage(token, [done, count](CommentsPage page) {
+            page.count = count.trimmed();
+            done(page);
+        });
     }, true);
 }
 
