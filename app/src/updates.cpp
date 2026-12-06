@@ -624,6 +624,11 @@ const QList<QPair<QString, QStringList>> &allNotes()
             "Watching a video faster than 1x, your Discord status keeps the right time instead of jumping.",
             "With two screens, the app opens where you left it, even after an update; this window and Update's can be dragged from anywhere.",
         }},
+        {QStringLiteral("1.7.9"), {
+            "Questions, warnings and text boxes now look like the app instead of Windows: dark and round, over the app's window, dragged from anywhere.",
+            "A new colour picker for the accent, a playlist's header and the lyrics card: pick in the colour area, type a hex, or click a ready colour.",
+            "Settings > YouTube sign-in says which browsers work: Opera GX does; Chrome and Edge lock their cookies, so use Google Takeout for those.",
+        }},
     };
     return notes;
 }
