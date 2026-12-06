@@ -99,7 +99,11 @@ public:
     // Shown if this version has notes and an older one ran here before.
     // smooth, if given, is called with the notes' scroll area (the app's
     // gliding wheel scroll).
-    static void showIfUpdated(QWidget *parent, const std::function<void(QAbstractScrollArea *)> &smooth = {});
+    // freshInstall: nothing was saved before this start; only the version is
+    // noted (1.8.0: the window's place, now saved as it moves, was there by
+    // the time this asked, and a new install read as an update).
+    static void showIfUpdated(QWidget *parent, const std::function<void(QAbstractScrollArea *)> &smooth = {},
+                              bool freshInstall = false);
 
 protected:
     void paintEvent(QPaintEvent *) override;

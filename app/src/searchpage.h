@@ -73,6 +73,9 @@ public:
     // watched here last, newest first, and it goes on as it is scrolled.
     // Chips at the top: All, then the channels watched most.
     void showYouTubeHome();
+    // The home feed loaded ahead, out of sight, so the first switch to the
+    // YouTube side finds it (1.8.0).
+    void prepareYouTubeHome();
     // F5: the Home, a channel's page or a chip filled again from the top.
     // False when none of them is shown.
     bool refreshHome();

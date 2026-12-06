@@ -656,14 +656,15 @@ QList<QPair<QString, QStringList>> notesSince(const QString &seen, const QString
 
 } // namespace
 
-void WhatsNewDialog::showIfUpdated(QWidget *parent, const std::function<void(QAbstractScrollArea *)> &smooth)
+void WhatsNewDialog::showIfUpdated(QWidget *parent, const std::function<void(QAbstractScrollArea *)> &smooth,
+                                   bool freshInstall)
 {
     QSettings settings;
     const QString now = QStringLiteral(GHOST_VERSION);
     const QString seen = settings.value("whatsnew/seen").toString();
     // Before 1.3.1 nothing was written here: settings of any other kind
     // mean the app ran before, so this is an update, not an install.
-    const bool ranBefore = !seen.isEmpty() || settings.contains("window/geometry");
+    const bool ranBefore = !freshInstall && (!seen.isEmpty() || settings.contains("window/geometry"));
     settings.setValue("whatsnew/seen", now);
     const auto notes = notesSince(seen, now);
     if (seen == now || !ranBefore || notes.isEmpty())

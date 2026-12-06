@@ -1312,7 +1312,7 @@ MainWindow::MainWindow()
             showUpdates();
             return;
         }
-        WhatsNewDialog::showIfUpdated(this, [](QAbstractScrollArea *area) { new SmoothScroll(area); });
+        WhatsNewDialog::showIfUpdated(this, [](QAbstractScrollArea *area) { new SmoothScroll(area); }, m_firstRun);
         // The tour, once, on a new install only: one updated from before
         // 1.8.0 already knows its way (What's new tells it what changed).
         QSettings settings;
@@ -1323,6 +1323,19 @@ MainWindow::MainWindow()
         }
     });
     m_settings->onShowTour = [this] { startTour(); };
+    // Opened on the songs' side, the YouTube side is made ready while the
+    // app is idle: its menu filled, its home feed loaded, its widgets styled.
+    // The first switch built all of that during the intro and stuttered;
+    // later ones did not (Batin, 2026-12-06).
+    QTimer::singleShot(4000, this, [this] {
+        if (m_youtubeLayout || QSettings().value("look/usage", "both").toString() == QLatin1String("music"))
+            return;
+        fillYouTubeSidebar();
+        m_searchPage->prepareYouTubeHome();
+        if (QWidget *side = m_leftStack->widget(1))
+            side->ensurePolished();
+        m_searchPage->ensurePolished();
+    });
     m_settings->onLookChanged = [this] { applyLook(); };
     m_settings->onSearchPlaceChanged = [this](bool middle) { setSearchMiddle(middle); };
     m_settings->onUsageChanged = [this] { applyUsage(); };

@@ -932,6 +932,12 @@ void SearchPage::setYouTubeMode(bool youtube)
     setQuery(QString());
 }
 
+void SearchPage::prepareYouTubeHome()
+{
+    if (m_home.isEmpty() && !m_homeLoading)
+        fillHome(true);
+}
+
 void SearchPage::showYouTubeHome()
 {
     showChannelHeader(false);
