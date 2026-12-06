@@ -262,9 +262,11 @@ def compose(state: dict, status: str, anchor: int = 0) -> dict:
     else:
         payload["start"] = anchor
         # With an end as well as a start, Discord draws a progress bar and the
-        # track's real length instead of an open-ended counter.
+        # track's real length instead of an open-ended counter. Sped up, the
+        # bar is as long as the wall-clock time it will take, so it fills
+        # exactly as the video ends.
         if state["duration"] > 0:
-            payload["end"] = anchor + int(state["duration"])
+            payload["end"] = anchor + int(state["duration"] / state["speed"])
 
     return payload
 
@@ -336,6 +338,9 @@ def read_bridge():
         # Turned off in Ghost Engine's settings for this kind of playback.
         "hidden": _line(lines, 8, "no").lower() in ("true", "yes"),
         "list": _line(lines, 9)[:100],
+        # Playback speed. Discord counts wall-clock seconds, so every timer
+        # below divides media time by this. Nonsense reads as normal speed.
+        "speed": speed if (speed := _number(_line(lines, 10), 1.0)) > 0 else 1.0,
     }
 
 
@@ -463,6 +468,8 @@ def run_advanced_ghost_presence() -> None:
     last_loading = None
     last_has_video = None
     last_position = 0.0
+    last_speed = 1.0
+    last_poll = time.monotonic()
     anchor = 0          # the epoch Discord is counting from
     is_cleared = True
     seen_mpv = False
@@ -526,9 +533,15 @@ def run_advanced_ghost_presence() -> None:
         drifted = False
         if anchor and not state["paused"] and not state["loading"]:
             shown = time.time() - anchor
-            drifted = abs(shown - state["position"]) > DRIFT_TOLERANCE
+            drifted = abs(shown - state["position"] / state["speed"]) > DRIFT_TOLERANCE
 
-        time_jumped = abs(state["position"] - last_position) > SEEK_THRESHOLD
+        # A jump is movement the playback itself does not explain: at 2x a
+        # 2 s poll moves the position 4 s, which used to read as a seek.
+        now = time.monotonic()
+        moving = not state["paused"] and not state["loading"]
+        expected = (now - last_poll) * state["speed"] if moving else 0.0
+        time_jumped = abs(state["position"] - last_position - expected) > SEEK_THRESHOLD * max(1.0, state["speed"])
+        last_poll = now
         changed = (
             state["title"] != last_title
             or state["paused"] != last_pause_state
@@ -537,6 +550,7 @@ def run_advanced_ghost_presence() -> None:
             # Watching becomes Listening (Batin, 2026-11-20).
             or state["has_video"] != last_has_video
             or time_jumped
+            or state["speed"] != last_speed
             or drifted
             or is_cleared
         )
@@ -557,7 +571,7 @@ def run_advanced_ghost_presence() -> None:
                 ok = agent.update(**compose(state, status))
                 anchor = 0
             else:
-                anchor = int(time.time() - state["position"])
+                anchor = int(time.time() - state["position"] / state["speed"])
                 if drifted:
                     print(f"[~] Re-anchored timer to {format_timestamp(state['position'])}")
                 ok = agent.update(**compose(state, "playing", anchor))
@@ -567,6 +581,7 @@ def run_advanced_ghost_presence() -> None:
                 last_pause_state = state["paused"]
                 last_loading = state["loading"]
                 last_has_video = state["has_video"]
+                last_speed = state["speed"]
                 is_cleared = False
             else:
                 anchor = 0

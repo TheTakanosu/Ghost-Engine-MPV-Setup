@@ -16,9 +16,16 @@
 --   9  hidden       yes when Ghost Engine's settings turn the presence off
 --                  for this kind (songs or videos)
 --  10  list         the playlist's name, when a .m3u is playing
+--  11  speed        playback speed, 1 when normal
 --
--- Lines 5-10 were added later; the reader treats a shorter file as "playing,
--- unknown duration, no id, no channel, no list", so an old bridge still works.
+-- Lines 5-11 were added later; the reader treats a shorter file as "playing,
+-- unknown duration, no id, no channel, no list, normal speed", so an old
+-- bridge still works.
+--
+-- Speed matters because Discord counts in wall-clock time: at 2x a 10-minute
+-- video ends in 5 minutes, and a reader that took time-pos as seconds of wall
+-- clock saw the timer drift and re-anchored it every poll — the jumping timer
+-- a friend of Batin's saw watching a sped-up video (2026-12-06).
 --
 -- `core-idle` is the important one. A YouTube track takes several seconds to
 -- resolve through yt-dlp, and during that gap mpv already knows the title but
@@ -92,6 +99,10 @@ function export_advanced_presence()
 end
 
 mp.add_periodic_timer(2, export_advanced_presence)
+-- A speed change or a seek is written at once rather than at the next tick,
+-- so the Discord timer follows within a moment instead of up to 2 s later.
+mp.observe_property("speed", "number", function() export_advanced_presence() end)
+mp.register_event("playback-restart", export_advanced_presence)
 
 -- ==========================================
 --  Starting the agent
