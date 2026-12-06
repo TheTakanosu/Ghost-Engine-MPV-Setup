@@ -1,5 +1,7 @@
 #include "spotifyimport.h"
 
+#include "ghostdialog.h"
+
 #include <QCloseEvent>
 
 #include <QDialogButtonBox>
@@ -416,7 +418,7 @@ SpotifyImportDialog::SpotifyImportDialog(QWidget *parent) : QDialog(parent)
                 notes << QStringLiteral("%1 couldn't be read").arg(unread);
             if (twice)
                 notes << QStringLiteral("%1 were the same song twice, kept once").arg(twice);
-            name = QInputDialog::getText(this, "Import from Spotify",
+            name = ghost::getText(this, "Import from Spotify",
                                          QStringLiteral("%1 songs read%2. Name the playlist:")
                                              .arg(kept.size())
                                              .arg(notes.isEmpty() ? QString() : QStringLiteral(" (") + notes.join(QStringLiteral("; ")) + QLatin1Char(')')),

@@ -15,6 +15,7 @@ qt_add_executable(GhostEngine WIN32
     src/library.h src/library.cpp
     src/mainwindow.h src/mainwindow.cpp
     src/theme.h src/theme.cpp
+    src/ghostdialog.h src/ghostdialog.cpp
     src/thumbnails.h src/thumbnails.cpp
     src/youtube.h src/youtube.cpp
     src/resolver.h src/resolver.cpp

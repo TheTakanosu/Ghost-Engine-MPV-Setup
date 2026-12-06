@@ -7,6 +7,7 @@
 
 #include "equalizer.h"
 #include "icons.h"
+#include "ghostdialog.h"
 #include "theme.h"
 #include "ytmusic.h"
 
@@ -898,7 +899,7 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
     clear->setObjectName("chip");
     clear->setCursor(Qt::PointingHandCursor);
     connect(clear, &QPushButton::clicked, this, [this] {
-        if (QMessageBox::question(this, "Remove all downloads",
+        if (ghost::Box::question(this, "Remove all downloads",
                 "Delete every downloaded song? The playlists stay; their songs play from YouTube again.") != QMessageBox::Yes)
             return;
         if (onRemoveDownloads)
@@ -1212,7 +1213,7 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
         if (m_loading)
             return;
         if (on) {
-            QMessageBox ask(QMessageBox::Question, "Use your browser's cookies?",
+            ghost::Box ask(QMessageBox::Question, "Use your browser's cookies?",
                 "When a song fails, yt-dlp will read your YouTube sign-in from " + m_browser->currentText() +
                     " on this computer and send it to YouTube, the way the browser itself does.\n\n"
                     "Nothing leaves your computer otherwise, and you can turn this off at any time. "
@@ -1260,7 +1261,7 @@ SettingsPage::SettingsPage(QWidget *parent) : QWidget(parent)
            "The last songs and videos you played, on your profile. Turning it off deletes it.", m_history);
     auto *clearHistory = new QPushButton("Clear history");
     connect(clearHistory, &QPushButton::clicked, this, [this] {
-        if (QMessageBox::question(this, "Clear history", "Delete your listening history? Your top songs and artists stay.",
+        if (ghost::Box::question(this, "Clear history", "Delete your listening history? Your top songs and artists stay.",
                                   QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Yes &&
             onClearHistory)
             onClearHistory();
@@ -1436,7 +1437,7 @@ bool SettingsPage::pickOtherBrowser()
              dir.exists(QStringLiteral("Default/Network/Cookies")))
         value = QStringLiteral("chromium:") + QDir::toNativeSeparators(folder);
     if (value.isEmpty()) {
-        QMessageBox::information(this, "Other browser",
+        ghost::Box::information(this, "Other browser",
             "No cookies were found in that folder.\n\nPick the browser's profile folder: for a Firefox build "
             "the one with cookies.sqlite in it, for a Chrome-like one its \"User Data\" folder. "
             "Or put a cookies.txt next to mpv.exe instead.");
@@ -1586,7 +1587,7 @@ void SettingsPage::load()
         drop->setCursor(Qt::PointingHandCursor);
         const QString path = l.path, listName = l.name;
         connect(drop, &QPushButton::clicked, this, [this, path, listName] {
-            if (QMessageBox::question(this, "Remove download",
+            if (ghost::Box::question(this, "Remove download",
                     QStringLiteral("Remove the downloaded songs of \"%1\"?").arg(listName)) != QMessageBox::Yes)
                 return;
             if (onRemoveListDownload)
@@ -1662,10 +1663,10 @@ QWidget *SettingsPage::buildBackup()
         const bool ok = backup::create(path, &error);
         QApplication::restoreOverrideCursor();
         if (!ok) {
-            QMessageBox::warning(this, "Back up", error);
+            ghost::Box::warning(this, "Back up", error);
             return;
         }
-        QMessageBox box(QMessageBox::Information, "Back up",
+        ghost::Box box(QMessageBox::Information, "Back up",
                         QStringLiteral("Backed up to %1.").arg(QDir::toNativeSeparators(path)), QMessageBox::Ok, this);
         QPushButton *show = box.addButton("Show in folder", QMessageBox::ActionRole);
         box.exec();
@@ -1684,7 +1685,7 @@ QWidget *SettingsPage::buildBackup()
             this, "Restore a backup", QFileInfo(backup::suggestedPath()).absolutePath(), "Ghost Engine backup (*.zip)");
         if (path.isEmpty())
             return;
-        if (QMessageBox::question(this, "Restore",
+        if (ghost::Box::question(this, "Restore",
                                   "Put the backup's lists, history, pictures and settings in place? Lists with the same "
                                   "name are replaced; the others stay. What you have now is backed up first, and "
                                   "Ghost Engine opens again after.",
@@ -1695,10 +1696,10 @@ QWidget *SettingsPage::buildBackup()
         const bool ok = backup::restore(path, &error, &saved);
         QApplication::restoreOverrideCursor();
         if (!ok) {
-            QMessageBox::warning(this, "Restore", error);
+            ghost::Box::warning(this, "Restore", error);
             return;
         }
-        QMessageBox::information(this, "Restore",
+        ghost::Box::information(this, "Restore",
                                  QStringLiteral("Restored. What you had before is in %1.\n\nGhost Engine opens again now.")
                                      .arg(QDir::toNativeSeparators(saved)));
         // Opened again once this one is gone: a plain second start would only

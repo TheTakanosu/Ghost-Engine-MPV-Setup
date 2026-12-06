@@ -23,6 +23,7 @@
 #include "queuepanel.h"
 #include "mediacontrols.h"
 #include <QStackedLayout>
+#include "ghostdialog.h"
 #include "theme.h"
 #include "tiles.h"
 
@@ -2081,7 +2082,7 @@ MainWindow::MainWindow()
             return;
         m_updateAsked = false;
         if (!ok)
-            QMessageBox::information(this, "Updates", "Couldn't check for updates. Check your connection, "
+            ghost::Box::information(this, "Updates", "Couldn't check for updates. Check your connection, "
                                                       "or run update.bat in the mpv folder.");
         else
             showUpdates();
@@ -2976,12 +2977,12 @@ void MainWindow::saveOpenFolders()
 void MainWindow::newFolder(const QString &thenMove)
 {
     bool ok = false;
-    const QString typed = QInputDialog::getText(this, "New folder", "Folder name:", QLineEdit::Normal, QString(), &ok);
+    const QString typed = ghost::getText(this, "New folder", "Folder name:", QLineEdit::Normal, QString(), &ok);
     const QString name = Library::cleanFolderName(typed);
     if (!ok || name.isEmpty())
         return;
     if (!m_library.subfolders().contains(name, Qt::CaseInsensitive) && !m_library.createSubfolder(name)) {
-        QMessageBox::warning(this, "New folder", "The folder couldn't be made.");
+        ghost::Box::warning(this, "New folder", "The folder couldn't be made.");
         return;
     }
     m_openFolders.insert(name);
@@ -2997,7 +2998,7 @@ void MainWindow::moveToFolder(const QString &path, const QString &folder)
     const bool wasOpen = m_open >= 0 && m_library.playlists()[m_open].path == path;
     const QString moved = m_library.moveToSubfolder(path, folder);
     if (moved.isEmpty()) {
-        QMessageBox::warning(this, "Move to folder", "The playlist couldn't be moved.");
+        ghost::Box::warning(this, "Move to folder", "The playlist couldn't be moved.");
         return;
     }
     movedPlayed(path, moved);
@@ -3010,13 +3011,13 @@ void MainWindow::moveToFolder(const QString &path, const QString &folder)
 void MainWindow::renameFolder(const QString &folder)
 {
     bool ok = false;
-    const QString typed = QInputDialog::getText(this, "Rename folder", "Folder name:", QLineEdit::Normal, folder, &ok);
+    const QString typed = ghost::getText(this, "Rename folder", "Folder name:", QLineEdit::Normal, folder, &ok);
     const QString name = Library::cleanFolderName(typed);
     if (!ok || name.isEmpty() || name == folder)
         return;
     const QString openPath = m_open >= 0 ? m_library.playlists()[m_open].path : QString();
     if (!m_library.renameSubfolder(folder, name)) {
-        QMessageBox::warning(this, "Rename folder", "The folder couldn't be renamed. Is a list in it playing?");
+        ghost::Box::warning(this, "Rename folder", "The folder couldn't be renamed. Is a list in it playing?");
         return;
     }
     const QString from = Library::homeFolder() + '/' + folder + '/';
@@ -3036,7 +3037,7 @@ void MainWindow::renameFolder(const QString &folder)
 
 void MainWindow::deleteFolder(const QString &folder)
 {
-    if (QMessageBox::question(this, "Delete folder",
+    if (ghost::Box::question(this, "Delete folder",
             QStringLiteral("Delete the folder \"%1\"?\n\nIts playlists stay in your library.").arg(folder)) != QMessageBox::Yes)
         return;
     const QString openPath = m_open >= 0 ? m_library.playlists()[m_open].path : QString();
@@ -3050,7 +3051,7 @@ void MainWindow::deleteFolder(const QString &folder)
             reopen = to;
     }
     if (!m_library.dissolveSubfolder(folder))
-        QMessageBox::warning(this, "Delete folder",
+        ghost::Box::warning(this, "Delete folder",
             "Its playlists were moved out, but the folder has other files in it, so it was left in place.");
     m_openFolders.remove(folder);
     saveOpenFolders();
@@ -3615,7 +3616,7 @@ void MainWindow::renameTo(int index, const QString &typed)
     if (typed.isEmpty() || typed == p.name)
         return;
     if (!Playlist::writeName(p.path, typed)) {
-        QMessageBox::warning(this, "Rename playlist", "The playlist file couldn't be written.");
+        ghost::Box::warning(this, "Rename playlist", "The playlist file couldn't be written.");
         return;
     }
     reopenAfter(p.path);
@@ -3655,7 +3656,7 @@ void MainWindow::importStray(bool ask)
     if (ask) {
         if (settings.contains("library/autoImport"))
             return;   // asked once already
-        const auto answer = QMessageBox::question(this, "Ghost Engine",
+        const auto answer = ghost::Box::question(this, "Ghost Engine",
             stray.size() == 1
                 ? QStringLiteral("There is a playlist from the bot in your Downloads folder.\n\n"
                                  "Move it into your library (Music\\Ghost Engine)? New ones will then "
@@ -3746,11 +3747,11 @@ void MainWindow::deletePlaylist(int index)
     if (index < 0 || index >= all.size())
         return;
     const Playlist p = all[index];
-    if (QMessageBox::question(this, "Delete playlist",
+    if (ghost::Box::question(this, "Delete playlist",
             QStringLiteral("Move \"%1\" to the Recycle Bin?").arg(p.name)) != QMessageBox::Yes)
         return;
     if (!QFile::moveToTrash(p.path)) {
-        QMessageBox::warning(this, "Delete playlist", "Windows wouldn't move it to the Recycle Bin.");
+        ghost::Box::warning(this, "Delete playlist", "Windows wouldn't move it to the Recycle Bin.");
         return;
     }
     if (index == m_open)
@@ -4665,7 +4666,7 @@ void MainWindow::chooseCover(int index)
         return;
     const QImage picture(picked);
     if (picture.isNull()) {
-        QMessageBox::warning(this, "Choose a cover", "That picture couldn't be read.");
+        ghost::Box::warning(this, "Choose a cover", "That picture couldn't be read.");
         return;
     }
     // The user picks the square; it is kept no bigger than the largest
@@ -4679,7 +4680,7 @@ void MainWindow::chooseCover(int index)
     const QString target = customCoverPath(all[index].path);
     QDir().mkpath(QFileInfo(target).absolutePath());
     if (!image.save(target, "JPG", 92)) {
-        QMessageBox::warning(this, "Choose a cover", "The cover couldn't be saved.");
+        ghost::Box::warning(this, "Choose a cover", "The cover couldn't be saved.");
         return;
     }
     m_customCovers.remove(target);
@@ -4833,7 +4834,7 @@ void MainWindow::exportPlaylist(int index)
         return;
     QFile::remove(target);
     if (!QFile::copy(all[index].path, target))
-        QMessageBox::warning(this, "Export a copy", "The copy couldn't be written there.");
+        ghost::Box::warning(this, "Export a copy", "The copy couldn't be written there.");
 }
 
 void MainWindow::exportPlaylistText(int index)
@@ -4856,7 +4857,7 @@ void MainWindow::exportPlaylistText(int index)
     const QString text = lines.join(QStringLiteral("\r\n")) + QStringLiteral("\r\n");
     QApplication::clipboard()->setText(text);
 
-    QMessageBox box(this);
+    ghost::Box box(this);
     box.setWindowTitle("Export as text for Spotify");
     box.setText(QStringLiteral("%1 songs copied as \"Artist - Song\", one a line.").arg(lines.size()));
     box.setInformativeText("Paste them into a converter such as TuneMyMusic (Free text) to make the list on Spotify.");
@@ -4877,7 +4878,7 @@ void MainWindow::exportPlaylistText(int index)
         return;
     QFile file(target);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) || file.write(text.toUtf8()) < 0)
-        QMessageBox::warning(this, "Export as text", "The file couldn't be written there.");
+        ghost::Box::warning(this, "Export as text", "The file couldn't be written there.");
 }
 
 void MainWindow::changeZoom(qreal step)
@@ -6085,7 +6086,7 @@ void MainWindow::importSubscriptions()
         browserName = browser.contains(QLatin1String("zen"), Qt::CaseInsensitive) ? QStringLiteral("Zen")
                                                                                      : kind.left(1).toUpper() + kind.mid(1);
     }
-    QMessageBox ask(QMessageBox::Information, QStringLiteral("Import your YouTube subscriptions"), QString(),
+    ghost::Box ask(QMessageBox::Information, QStringLiteral("Import your YouTube subscriptions"), QString(),
                     QMessageBox::Cancel, this);
     QPushButton *fromBrowser = nullptr;
     if (!browserName.isEmpty()) {
@@ -6211,7 +6212,7 @@ void MainWindow::subscriptionsFromBrowser(const QString &browser, const QString 
             }
             if (found->isEmpty() && (code != 0 || round == 0)) {
                 *read = nullptr;   // let it go
-                QMessageBox::warning(this, QStringLiteral("Import your YouTube subscriptions"),
+                ghost::Box::warning(this, QStringLiteral("Import your YouTube subscriptions"),
                                      QStringLiteral("%1 didn't give your subscriptions. Is YouTube signed in there? "
                                                     "Close %1 and try again, or use Google Takeout's file.")
                                          .arg(browserName));
@@ -6262,7 +6263,7 @@ void MainWindow::followImported(const QList<QPair<QString, QString>> &channels, 
         toast(QStringLiteral("You follow all %1 of them already.").arg(found.size()));
         return;
     }
-    if (QMessageBox::question(this, QStringLiteral("Import your YouTube subscriptions"),
+    if (ghost::Box::question(this, QStringLiteral("Import your YouTube subscriptions"),
                               QStringLiteral("Follow %1 channel%2 from %3?%4")
                                   .arg(added)
                                   .arg(added == 1 ? QString() : QStringLiteral("s"))
@@ -7180,7 +7181,7 @@ void MainWindow::saveSongOrder()
         m_undoBytes = before.readAll();
     }
     if (!Playlist::writeOrder(path, order))
-        QMessageBox::warning(this, "Ghost Engine", "The playlist file couldn't be written.");
+        ghost::Box::warning(this, "Ghost Engine", "The playlist file couldn't be written.");
     rescan();
 }
 
@@ -7211,7 +7212,7 @@ void MainWindow::removeSelectedSongs()
             goneTargets.insert(entries.value(i).target, i);
     }
     if (!Playlist::writeOrder(p.path, keep))
-        QMessageBox::warning(this, "Ghost Engine", "The playlist file couldn't be written.");
+        ghost::Box::warning(this, "Ghost Engine", "The playlist file couldn't be written.");
     else if (!goneTargets.isEmpty()) {
         const QVariantList mpvList = m_mpv.property("playlist").toList();
         const int pos = m_mpv.property("playlist-pos").toInt();
@@ -7249,7 +7250,7 @@ void MainWindow::addSelectedSongsTo(const QString &path)
         return;
     }
     if (!Playlist::append(path, adding)) {
-        QMessageBox::warning(this, "Add to playlist", "The playlist file couldn't be written.");
+        ghost::Box::warning(this, "Add to playlist", "The playlist file couldn't be written.");
         return;
     }
     if (path == likedPath(false))
@@ -7262,13 +7263,13 @@ void MainWindow::addSelectedSongsTo(const QString &path)
 void MainWindow::newPlaylist(const QString &folder, bool addSelected, bool audio)
 {
     bool ok = false;
-    const QString name = QInputDialog::getText(this, "New playlist", "Playlist name:", QLineEdit::Normal,
+    const QString name = ghost::getText(this, "New playlist", "Playlist name:", QLineEdit::Normal,
                                                QString(), &ok).trimmed();
     if (!ok || name.isEmpty())
         return;
     const QString path = m_library.createPlaylist(name, folder, false, audio);
     if (path.isEmpty()) {
-        QMessageBox::warning(this, "New playlist", "The playlist couldn't be made.");
+        ghost::Box::warning(this, "New playlist", "The playlist couldn't be made.");
         return;
     }
     if (addSelected && m_open >= 0 && !m_songs->selectedItems().isEmpty()) {
@@ -7451,7 +7452,7 @@ void MainWindow::updateTray()
 void MainWindow::showThanks()
 {
     // What Ghost Engine stands on, each with where it lives.
-    QMessageBox box(this);
+    ghost::Box box(this);
     box.setWindowTitle("Thanks to");
     box.setTextFormat(Qt::RichText);
     box.setText(QStringLiteral(
@@ -7569,7 +7570,7 @@ void MainWindow::toggleDownload(int index)
         toast(QStringLiteral("Downloading %1").arg(p.name));
         return;
     }
-    if (QMessageBox::question(this, "Remove download",
+    if (ghost::Box::question(this, "Remove download",
             QStringLiteral("Remove the downloaded songs of \"%1\"? They play from YouTube again.").arg(p.name)) != QMessageBox::Yes)
         return;
     m_offline.remove(p.path, targetsOf(p), [this](const QString &file) {
@@ -7940,7 +7941,7 @@ void MainWindow::play(const QString &path, bool shuffle, int startAt, const QVec
     }
     const QString mpv = findMpv();
     if (mpv.isEmpty()) {
-        QMessageBox::warning(this, "Ghost Engine",
+        ghost::Box::warning(this, "Ghost Engine",
                              "mpv.exe wasn't found. Install Ghost Engine with install.bat first.");
         return;
     }
@@ -9674,14 +9675,14 @@ void MainWindow::saveFound(const QString &name, const QVector<ytmusic::Item> &it
     const bool radio = name.startsWith(QStringLiteral("Ghost Engine Radio #"));
     const QString path = m_library.createPlaylist(name, QString(), radio);
     if (path.isEmpty()) {
-        QMessageBox::warning(this, "Save to library", "The playlist couldn't be made.");
+        ghost::Box::warning(this, "Save to library", "The playlist couldn't be made.");
         return;
     }
     QVector<PlaylistEntry> entries;
     for (const ytmusic::Item &it : items)
         entries << PlaylistEntry{it.lineTitle(), it.target(), {}};
     if (!Playlist::append(path, entries)) {
-        QMessageBox::warning(this, "Save to library", "The playlist file couldn't be written.");
+        ghost::Box::warning(this, "Save to library", "The playlist file couldn't be written.");
         return;
     }
     toast(QStringLiteral("Saved to your library: %1").arg(name));
@@ -10528,7 +10529,7 @@ void MainWindow::fillAddTo(QMenu *to, const QVector<PlaylistEntry> &entries, con
             return;
         }
         if (!Playlist::append(path, adding)) {
-            QMessageBox::warning(this, "Add to playlist", "The playlist file couldn't be written.");
+            ghost::Box::warning(this, "Add to playlist", "The playlist file couldn't be written.");
             return;
         }
         if (path == likedPath(false))
@@ -10539,12 +10540,12 @@ void MainWindow::fillAddTo(QMenu *to, const QVector<PlaylistEntry> &entries, con
     };
     to->addAction("New playlist...", this, [this, addTo, videos] {
         bool ok = false;
-        const QString name = QInputDialog::getText(this, "New playlist", "Playlist name:", QLineEdit::Normal, QString(), &ok).trimmed();
+        const QString name = ghost::getText(this, "New playlist", "Playlist name:", QLineEdit::Normal, QString(), &ok).trimmed();
         if (!ok || name.isEmpty())
             return;
         const QString path = m_library.createPlaylist(name, QString(), false, !videos);
         if (path.isEmpty()) {
-            QMessageBox::warning(this, "New playlist", "The playlist couldn't be made.");
+            ghost::Box::warning(this, "New playlist", "The playlist couldn't be made.");
             return;
         }
         addTo(path);
@@ -11308,7 +11309,7 @@ void MainWindow::editDescription(int index)
         return;
     const QString path = all[index].path;
     bool ok = false;
-    const QString text = QInputDialog::getMultiLineText(this, "Description", QStringLiteral("A few words about %1:").arg(all[index].name),
+    const QString text = ghost::getMultiLineText(this, "Description", QStringLiteral("A few words about %1:").arg(all[index].name),
                                                         all[index].description, &ok);
     if (!ok)
         return;
@@ -11418,7 +11419,7 @@ void MainWindow::importSpotify()
         // found when it plays (songmatch picks the right upload).
         const QString path = m_library.createPlaylist(name);
         if (path.isEmpty()) {
-            QMessageBox::warning(this, "Import from Spotify", "The playlist couldn't be made.");
+            ghost::Box::warning(this, "Import from Spotify", "The playlist couldn't be made.");
             return;
         }
         QVector<PlaylistEntry> entries;
@@ -11426,7 +11427,7 @@ void MainWindow::importSpotify()
             entries << PlaylistEntry{t.artist.isEmpty() ? t.title : t.artist + QStringLiteral(" - ") + t.title,
                                      QStringLiteral("ytdl://ytsearch1:%1 %2").arg(t.title, t.artist).trimmed(), {}};
         if (!Playlist::append(path, entries)) {
-            QMessageBox::warning(this, "Import from Spotify", "The playlist file couldn't be written.");
+            ghost::Box::warning(this, "Import from Spotify", "The playlist file couldn't be written.");
             return;
         }
         toast(QStringLiteral("Imported %1 songs: %2").arg(tracks.size()).arg(name));

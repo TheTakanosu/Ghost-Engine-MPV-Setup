@@ -1,6 +1,7 @@
 #include "updates.h"
 
 #include "settings.h"
+#include "ghostdialog.h"
 #include "theme.h"
 
 #include <QVersionNumber>
@@ -38,64 +39,6 @@ QString script()
 
 namespace {
 
-// A frameless dialog moves when dragged from anywhere but its buttons and
-// scroll bars. Its own handlers only saw presses on its margins: the notes
-// list took the rest, so a window that opened on the other screen could not
-// be brought over, only closed (Batin, 2026-12-06, the 1.7.8 update).
-class DragAnywhere : public QObject {
-public:
-    explicit DragAnywhere(QWidget *dialog) : QObject(dialog), m_dialog(dialog)
-    {
-        qApp->installEventFilter(this);   // removed with the dialog
-    }
-
-protected:
-    bool eventFilter(QObject *watched, QEvent *event) override
-    {
-        auto *widget = qobject_cast<QWidget *>(watched);
-        if (!widget || widget->window() != m_dialog)
-            return false;
-        switch (event->type()) {
-        case QEvent::MouseButtonPress: {
-            auto *mouse = static_cast<QMouseEvent *>(event);
-            m_from = QPoint();
-            m_moving = false;
-            if (mouse->button() != Qt::LeftButton || qobject_cast<QAbstractButton *>(widget) ||
-                qobject_cast<QScrollBar *>(widget) || qobject_cast<QPlainTextEdit *>(widget->parentWidget()))
-                return false;
-            m_press = mouse->globalPosition().toPoint();
-            m_from = m_press - m_dialog->frameGeometry().topLeft();
-            return false;
-        }
-        case QEvent::MouseMove: {
-            auto *mouse = static_cast<QMouseEvent *>(event);
-            if (m_from.isNull() || !(mouse->buttons() & Qt::LeftButton))
-                return false;
-            const QPoint at = mouse->globalPosition().toPoint();
-            if (!m_moving && (at - m_press).manhattanLength() < QApplication::startDragDistance())
-                return false;
-            m_moving = true;
-            m_dialog->move(at - m_from);
-            return true;
-        }
-        case QEvent::MouseButtonRelease:
-            m_from = QPoint();
-            if (m_moving) {
-                m_moving = false;
-                return true;
-            }
-            return false;
-        default:
-            return false;
-        }
-    }
-
-private:
-    QWidget *m_dialog;
-    QPoint m_press;
-    QPoint m_from;
-    bool m_moving = false;
-};
 
 
 QStringList powershell(const QStringList &args)
@@ -309,7 +252,7 @@ bool UpdateDialog::showIfUnfinished(QWidget *parent)
 
 UpdateDialog::UpdateDialog(const QList<updates::Part> &parts, QWidget *parent) : QDialog(parent)
 {
-    new updates::DragAnywhere(this);
+    ghost::dragFromAnywhere(this);
     setWindowTitle("Updates");
     setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
     setAttribute(Qt::WA_TranslucentBackground);
@@ -720,7 +663,7 @@ WhatsNewDialog::WhatsNewDialog(const QString &version, const QList<QPair<QString
                                const std::function<void(QAbstractScrollArea *)> &smooth)
     : QDialog(parent)
 {
-    new updates::DragAnywhere(this);
+    ghost::dragFromAnywhere(this);
     setWindowTitle("What's new");
     setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
     setAttribute(Qt::WA_TranslucentBackground);
