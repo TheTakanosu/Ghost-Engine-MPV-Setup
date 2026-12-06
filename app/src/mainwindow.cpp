@@ -6753,11 +6753,16 @@ void MainWindow::applyLayoutColors()
     const QColor raised = theme::panelRaised();
     // The library, the page and the now playing panel are all "#panel"-like
     // cards on the ground; the YouTube menu is a step lighter still.
-    centralWidget()->setStyleSheet(QStringLiteral(
+    // Set only when it changes (a theme): setting the same sheet again
+    // restyles every widget in the window, ~90 ms that froze each switch
+    // between songs and videos (Batin, 2026-12-06: "it stutters").
+    const QString sheet = QStringLiteral(
         "QWidget#central, QWidget#topBar, QWidget#nowPlaying { background: %1; }"
         "QSplitter::handle { background: transparent; }"
         "QWidget#libraryPanel, QWidget#panel { background: %2; border-radius: 12px; }")
-                                       .arg(ground.name(), page.name()));
+                              .arg(ground.name(), page.name());
+    if (centralWidget()->styleSheet() != sheet)
+        centralWidget()->setStyleSheet(sheet);
     // On Light the cards' shadow shows on all four sides (Batin, 2026-11-12:
     // it fell only into the gaps between them, the top and bottom edges met
     // the strip and the bar flat), so there the cards stand 8 px off them as
