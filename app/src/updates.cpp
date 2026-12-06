@@ -636,6 +636,11 @@ const QList<QPair<QString, QStringList>> &allNotes()
             "Comments under videos: the top comments under the description, with their replies, loaded as you scroll to them. Read only.",
             "A short tour for new installs, and Settings > Help and shortcuts shows it again.",
             "Ghost Engine no longer needs the Discord bot: everything it did is in the app, and the bot is retired.",
+            "An artist's page shows the songs you liked by them, under Popular (Miras's idea).",
+            "Settings > Playback > Sound output: play on your headphones, speakers or any other device, not only Windows' default.",
+            "A video playing while you are on the music side stays in the island; the player bar keeps your last song ready.",
+            "A live stream paused for a long while goes on from where you paused it, without the timeline sliding back.",
+            "The speed and quality menus no longer leave their button stuck when closed by a click on the video.",
         }},
     };
     return notes;
