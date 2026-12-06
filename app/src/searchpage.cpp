@@ -19,6 +19,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QResizeEvent>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -59,6 +60,36 @@ QWidget *section(const QString &title, QWidget *body, QPushButton *more = nullpt
     column->addLayout(head);
     column->addWidget(body);
     return box;
+}
+
+// An artist's name as two lists' spellings of it compare: case and
+// YouTube's " - Topic" aside.
+QString artistKey(QString name)
+{
+    name.remove(QStringLiteral(" - Topic"), Qt::CaseInsensitive);
+    return name.simplified().toCaseFolded();
+}
+
+// Whether a song is by one of these artists (keys): the whole of its artist
+// part, one of several in it ("A, B", "A & B", "A x B", "A feat. B"), or one
+// the title features ("Song (feat. B)"). Holds for any artist, no list's own
+// spelling assumed.
+bool byArtist(const ytmusic::Item &it, const QStringList &keys)
+{
+    static const QRegularExpression apart(QStringLiteral(R"(\s*(?:,|&|\+|\s+x\s+|\s+feat\.?\s+|\s+ft\.?\s+|\s+with\s+)\s*)"),
+                                          QRegularExpression::CaseInsensitiveOption);
+    // "(with B)" only in brackets: a bare "with" is often the title's own word.
+    static const QRegularExpression featured(QStringLiteral(R"([\(\[](?:feat\.?|ft\.?|with)\s+([^\)\]]+)|\s(?:feat\.?|ft\.?)\s+(.+)$)"),
+                                             QRegularExpression::CaseInsensitiveOption);
+    QStringList names{it.artist};
+    names += it.artist.split(apart, Qt::SkipEmptyParts);
+    const QRegularExpressionMatch m = featured.match(it.title);
+    if (m.hasMatch())
+        names += (m.captured(1).isEmpty() ? m.captured(2) : m.captured(1)).split(apart, Qt::SkipEmptyParts);
+    for (const QString &name : names)
+        if (keys.contains(artistKey(name)))
+            return true;
+    return false;
 }
 
 QPushButton *linkButton(const QString &text)
@@ -640,6 +671,8 @@ void SearchPage::refreshLiked()
             item->setData(tiles::kLikedRole, it.kind == ytmusic::Kind::Song && liked.contains(it.id));
         }
     }
+    if (m_artistLiked && !m_artist.id.isEmpty())
+        fillArtistLiked();
 }
 
 void SearchPage::fill(QListWidget *list, const QVector<ytmusic::Item> &items, int shown)
@@ -1943,6 +1976,32 @@ void SearchPage::buildArtistView()
         if (onMenu)
             onMenu(picked(m_artistSongs, m_artist.songs), m_artistSongs->viewport()->mapToGlobal(pos));
     });
+    m_artistLiked = makeList(false);
+    m_artistLikedMore = linkButton(QStringLiteral("Show all"));
+    m_artistLikedSection = section("Your liked songs", m_artistLiked, m_artistLikedMore);
+    m_artistLikedSection->hide();
+    sections->addWidget(m_artistLikedSection);
+    connect(m_artistLikedMore, &QPushButton::clicked, this, [this] {
+        m_artistLikedAll = !m_artistLikedAll;
+        fillArtistLiked();
+    });
+    connect(m_artistLiked, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *item) {
+        if (onPlay)
+            onPlay(m_artistLikedItems, QStringLiteral("%1 · Liked songs").arg(m_artist.name),
+                   item->data(tiles::kEntryRole).toInt(), false, true);
+    });
+    m_artistLiked->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_artistLiked, &QListWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
+        QListWidgetItem *item = m_artistLiked->itemAt(pos);
+        if (!item)
+            return;
+        if (!item->isSelected()) {
+            m_artistLiked->clearSelection();
+            item->setSelected(true);
+        }
+        if (onMenu)
+            onMenu(picked(m_artistLiked, m_artistLikedItems), m_artistLiked->viewport()->mapToGlobal(pos));
+    });
     m_artistAlbums = makeList(false);
     m_artistAlbumsSection = section("Albums", m_artistAlbums);
     sections->addWidget(m_artistAlbumsSection);
@@ -1984,6 +2043,25 @@ void SearchPage::fitArtistTitle()
     m_artistName->setText(shown);
 }
 
+void SearchPage::fillArtistLiked()
+{
+    m_artistLikedItems.clear();
+    QStringList keys;
+    for (const QString &name : {m_artist.name, m_artistAsked})
+        if (!artistKey(name).isEmpty() && !keys.contains(artistKey(name)))
+            keys << artistKey(name);
+    if (likedSongs && !keys.isEmpty())
+        for (const ytmusic::Item &it : likedSongs())
+            if (byArtist(it, keys))
+                m_artistLikedItems << it;
+    const int count = m_artistLikedItems.size();
+    constexpr int kShown = 5;
+    fill(m_artistLiked, m_artistLikedItems, m_artistLikedAll ? count : kShown);
+    m_artistLikedMore->setVisible(count > kShown);
+    m_artistLikedMore->setText(m_artistLikedAll ? QStringLiteral("Show less") : QStringLiteral("Show all %1").arg(count));
+    m_artistLikedSection->setVisible(count > 0);
+}
+
 void SearchPage::openArtistNamed(const QString &name)
 {
     if (name.trimmed().isEmpty())
@@ -1996,7 +2074,7 @@ void SearchPage::openArtistNamed(const QString &name)
     m_artistInfo->setText("Looking for the artist...");
     for (QListWidget *list : {m_artistSongs, m_artistAlbums, m_artistSingles})
         list->clear();
-    for (QWidget *w : {m_artistSongsSection, m_artistAlbumsSection, m_artistSinglesSection, m_artistAboutSection})
+    for (QWidget *w : {m_artistSongsSection, m_artistLikedSection, m_artistAlbumsSection, m_artistSinglesSection, m_artistAboutSection})
         w->hide();
     m_views->setCurrentWidget(m_artistView);
     fitArtistTitle();
@@ -2020,6 +2098,11 @@ void SearchPage::openArtist(const QString &id, const QString &name)
     m_artist = {};
     m_artist.id = id;
     m_artist.name = name;
+    m_artistAsked = name;
+    m_artistLikedAll = false;
+    m_artistLikedItems.clear();
+    m_artistLiked->clear();
+    m_artistLikedSection->hide();
     m_artistInfo->setText("Loading...");
     for (QListWidget *list : {m_artistSongs, m_artistAlbums, m_artistSingles})
         list->clear();
@@ -2046,6 +2129,7 @@ void SearchPage::openArtist(const QString &id, const QString &name)
         m_artistSongsSection->setVisible(!page.songs.isEmpty());
         m_artistAlbumsSection->setVisible(!page.albums.isEmpty());
         m_artistSinglesSection->setVisible(!page.singles.isEmpty());
+        fillArtistLiked();
         static_cast<AboutCard *>(m_artistAbout)->setText(page.about);
         m_artistAboutSection->setVisible(!page.about.isEmpty());
         fitArtistTitle();

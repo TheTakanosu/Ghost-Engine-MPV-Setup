@@ -609,6 +609,27 @@ MainWindow::MainWindow()
     m_searchPage->onToast = [this](const QString &text) { toast(text); };
     m_searchPage->onLike = [this](const ytmusic::Item &it) { toggleLiked(it.target(), it.lineTitle()); };
     m_searchPage->likedIds = [this] { return likedIds(); };
+    // Liked songs as rows (newest first, as the file keeps them), for an
+    // artist's page to pick that artist's from.
+    m_searchPage->likedSongs = [this] {
+        QVector<ytmusic::Item> songs;
+        const QString path = likedPath(false);
+        if (path.isEmpty())
+            return songs;
+        for (const PlaylistEntry &e : Playlist::peek(path).readEntries()) {
+            const QString id = youtube::videoId(e.target);
+            const auto [track, artist] = splitTitle(e.title);
+            if (id.isEmpty() || artist.isEmpty())
+                continue;
+            ytmusic::Item it;
+            it.kind = ytmusic::Kind::Song;
+            it.id = id;
+            it.title = track;
+            it.artist = artist;
+            songs << it;
+        }
+        return songs;
+    };
     m_searchPage->onLikeMenu = [this](const ytmusic::Item &it, const QPoint &global) {
         likeMenu(it.target(), it.lineTitle(), global);
     };

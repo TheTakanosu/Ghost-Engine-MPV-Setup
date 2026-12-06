@@ -65,6 +65,9 @@ public:
     std::function<void(const ytmusic::Item &, const QPoint &global)> onLikeMenu;
     // The songs in Liked songs (video ids), for the rows' + to show a tick.
     std::function<QSet<QString>()> likedIds;
+    // Liked songs itself, newest first ("Artist - Track" split): an artist's
+    // page shows the ones by that artist.
+    std::function<QVector<ytmusic::Item>()> likedSongs;
     // Liked songs changed: the rows shown tick again.
     void refreshLiked();
 
@@ -247,6 +250,15 @@ private:
     QWidget *m_artistAlbumsSection = nullptr;
     QWidget *m_artistSinglesSection = nullptr;
     QWidget *m_artistAboutSection = nullptr;
+    // The songs you liked by this artist (Miras, 2026-12-06), five until
+    // "Show all".
+    QListWidget *m_artistLiked = nullptr;
+    QWidget *m_artistLikedSection = nullptr;
+    QPushButton *m_artistLikedMore = nullptr;
+    QVector<ytmusic::Item> m_artistLikedItems;
+    QString m_artistAsked;   // the name it was opened by, which may differ from the page's
+    bool m_artistLikedAll = false;
+    void fillArtistLiked();
     QScrollArea *m_artistScroll = nullptr;
     ytmusic::ArtistPage m_artist;
     void buildArtistView();
