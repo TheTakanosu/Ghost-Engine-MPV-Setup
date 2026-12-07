@@ -389,6 +389,7 @@ private:
     QStringList coverIds(const Playlist &p, int wanted);
     QString idForTarget(const QString &target);
     QString findMpv() const;
+    void explainSmartAppControl();
     // The file of the list mpv is playing. A list moved into a folder while
     // playing keeps its file name, so it is found by that.
     QString playingListPath() const;

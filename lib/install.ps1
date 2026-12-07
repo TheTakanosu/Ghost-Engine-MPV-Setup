@@ -322,6 +322,21 @@ if (-not (Test-Path (Join-Path $payload "mpv.conf"))) {
     exit 1
 }
 
+# Windows 11's Smart App Control lets only signed programs run; mpv and
+# yt-dlp are not, so with it on the install works but nothing plays, and
+# Windows has no per-file exception (issue #8). Said before anything is
+# downloaded, and the choice is the user's.
+$sacState = try { (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy" -ErrorAction Stop).VerifiedAndReputablePolicyState } catch { 0 }
+if ($sacState -eq 1) {
+    Write-Host ""
+    Say "Smart App Control is on in Windows Security." "Yellow"
+    Say "It only lets signed programs run, and mpv and yt-dlp (which play the" "Yellow"
+    Say "songs and videos) are not signed: while it is on, nothing will play." "Yellow"
+    Say "Turning it off is in Windows Security > App & browser control, but on" "Yellow"
+    Say "many Windows versions it can't be turned back on without a reset." "Yellow"
+    if (-not (Ask "Install anyway?" $true)) { exit 0 }
+}
+
 Step "Installing to: $InstallDir"
 if (-not $Unattended) {
     $typed = Read-Host "  Press Enter to accept, or type another path"
@@ -341,7 +356,8 @@ try {
         # playlist menu whenever the window was minimised during a song
         # change. So the default flips to yes once it is over a month old.
         $stale = $false
-        $line = (& $existingMpv --version 2>$null | Select-String "built on" | Select-Object -First 1)
+        # try: a refused mpv (Smart App Control) stopped the install here.
+        $line = try { (& $existingMpv --version 2>$null | Select-String "built on" | Select-Object -First 1) } catch { $null }
         if ($line -and "$line" -match 'built on (\w{3})\s+(\d{1,2})\s+(\d{4})') {
             $built = [datetime]::ParseExact("$($Matches[1]) $($Matches[2]) $($Matches[3])", "MMM d yyyy",
                                             [System.Globalization.CultureInfo]::InvariantCulture)
@@ -510,8 +526,12 @@ try {
     # -- file associations ----------------------------------------------------
     Write-Host ""
     if (Ask "Open .m3u and video files with mpv from now on?" $false) {
-        & (Join-Path $InstallDir "mpv.exe") --register
-        Say "registered" "Green"
+        try {
+            & (Join-Path $InstallDir "mpv.exe") --register
+            Say "registered" "Green"
+        } catch {
+            Say "mpv couldn't run to register them: $($_.Exception.Message)" "Yellow"
+        }
     }
 
 } finally {

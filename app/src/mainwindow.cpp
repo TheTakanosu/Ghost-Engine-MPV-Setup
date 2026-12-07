@@ -212,6 +212,17 @@ constexpr double kLiveGoTo = 12;
 // A followed channel's name, kept apart from the row's text (empty when folded).
 constexpr int kChannelNameRole = Qt::UserRole + 41;
 
+// Windows 11's Smart App Control lets only signed (or well known) programs
+// run, and mpv and yt-dlp are neither: with it on, nothing plays and Windows
+// has no per-file exception (issue #8). 1 = on; 2 = evaluation, which only
+// watches; 0 or missing = off.
+static bool smartAppControlOn()
+{
+    const QSettings policy(QStringLiteral("HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\CI\\Policy"),
+                           QSettings::Registry64Format);
+    return policy.value(QStringLiteral("VerifiedAndReputablePolicyState"), 0).toInt() == 1;
+}
+
 // mpv reports a loop as "inf", a count, or false (JSON) when off.
 static bool mpvLooping(const QVariant &v)
 {
@@ -1337,6 +1348,15 @@ MainWindow::MainWindow()
             return;
         }
         WhatsNewDialog::showIfUpdated(this, [](QAbstractScrollArea *area) { new SmoothScroll(area); }, m_firstRun);
+        // Said once per version: otherwise all the user sees is a song that
+        // never starts. A failed Play says it again (with "Why?").
+        if (smartAppControlOn()) {
+            QSettings settings;
+            if (settings.value("warnings/smartAppControl").toString() != QLatin1String(GHOST_VERSION)) {
+                settings.setValue("warnings/smartAppControl", QStringLiteral(GHOST_VERSION));
+                explainSmartAppControl();
+            }
+        }
         // The tour, once, on a new install only: one updated from before
         // 1.8.0 already knows its way (What's new tells it what changed).
         QSettings settings;
@@ -8167,6 +8187,24 @@ QString MainWindow::playingListPath() const
     return path;
 }
 
+void MainWindow::explainSmartAppControl()
+{
+    ghost::Box box(this);
+    box.setWindowTitle(QStringLiteral("Smart App Control is on"));
+    box.setText(QStringLiteral(
+        "Windows' Smart App Control is on. It only lets signed programs run, and mpv and yt-dlp, "
+        "the parts of Ghost Engine that play songs and videos, are not signed. While it is on, "
+        "songs and videos won't play.\n\n"
+        "Windows has no way to allow just these files. The only way around it is to turn Smart App "
+        "Control off (Windows Security > App & browser control). On many Windows versions it can't be "
+        "turned back on without resetting Windows, so that is your call."));
+    QPushButton *open = box.addButton(QStringLiteral("Open Windows Security"), QMessageBox::ActionRole);
+    box.setDefaultButton(box.addButton(QMessageBox::Ok));
+    box.exec();
+    if (box.clickedButton() == open)
+        QDesktopServices::openUrl(QUrl(QStringLiteral("windowsdefender://appbrowser")));
+}
+
 QString MainWindow::findMpv() const
 {
     // The installer puts the app in the mpv folder; C:\mpv is its default.
@@ -8329,8 +8367,15 @@ void MainWindow::play(const QString &path, bool shuffle, int startAt, const QVec
         });
         watch->start();
     } else {
-        playLog(QStringLiteral("  mpv could not be started: %1").arg(mpv));
-        toast("mpv couldn't be started. Try again, or reinstall Ghost Engine.");
+        const DWORD error = GetLastError();
+        playLog(QStringLiteral("  mpv could not be started: %1 (error %2)").arg(mpv).arg(error));
+        // ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION (4551): an Application
+        // Control policy, Smart App Control on a home PC, refused it.
+        if (error == 4551 || smartAppControlOn())
+            toastWithAction("Windows' Smart App Control blocked mpv, so nothing can play.", "Why?",
+                            [this] { explainSmartAppControl(); }, 8000);
+        else
+            toast("mpv couldn't be started. Try again, or reinstall Ghost Engine.");
     }
 }
 

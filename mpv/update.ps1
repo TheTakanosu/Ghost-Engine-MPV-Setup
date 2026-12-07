@@ -178,8 +178,33 @@ function Get-GhostReleases {
         return @()
     }
 }
+# Asks a program its version. Windows' Smart App Control refuses unsigned
+# programs, mpv and yt-dlp among them, and with $ErrorActionPreference Stop
+# that refusal stopped the whole update at the mpv step (issue #8). Now it
+# answers nothing, and the program goes in $script:Blocked.
+$script:Blocked = @()
+function Get-VersionOutput([string]$Exe) {
+    try { return @(& $Exe --version 2>$null) }
+    catch {
+        # 4551 is ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION; the message is in
+        # Windows' language, so it is only a fallback, as is the policy state
+        # (1 = Smart App Control on).
+        $policy = $false
+        for ($e = $_.Exception; $e; $e = $e.InnerException) {
+            if ($e -is [System.ComponentModel.Win32Exception] -and $e.NativeErrorCode -eq 4551) { $policy = $true }
+        }
+        if (-not $policy) { $policy = $_.Exception.Message -match 'Application Control|policy' }
+        if (-not $policy) {
+            $sac = try { (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy" -ErrorAction Stop).VerifiedAndReputablePolicyState } catch { 0 }
+            $policy = $sac -eq 1
+        }
+        if ($policy) { $script:Blocked += (Split-Path $Exe -Leaf) }
+        return @()
+    }
+}
+function Is-Blocked([string]$Exe) { return $script:Blocked -contains (Split-Path $Exe -Leaf) }
 function Get-MpvBuilt([string]$Exe) {
-    $line = (& $Exe --version 2>$null | Select-String "built on" | Select-Object -First 1)
+    $line = (Get-VersionOutput $Exe | Select-String "built on" | Select-Object -First 1)
     if ($line -and "$line" -match 'built on (\w{3})\s+(\d{1,2})\s+(\d{4})') {
         return [datetime]::ParseExact("$($Matches[1]) $($Matches[2]) $($Matches[3])", "MMM d yyyy",
                                       [System.Globalization.CultureInfo]::InvariantCulture)
@@ -211,11 +236,13 @@ if ($Check) {
         notes = if ($stable) { "$($stable.Release.html_url)" } else { "" }
     }
     $ytExe = Join-Path $PSScriptRoot "yt-dlp.exe"
-    $ytNow = if (Test-Path $ytExe) { (& $ytExe --version 2>$null) -join "" } else { "" }
+    $ytNow = if (Test-Path $ytExe) { (Get-VersionOutput $ytExe) -join "" } else { "" }
     $ytLatest = try { (Get-Json "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest").tag_name } catch { "" }
     $report.ytdlp = [ordered]@{
         installed = "$ytNow"; latest = "$ytLatest"
-        newer = [bool]($ytLatest -and ($ytNow -ne $ytLatest -or -not (Test-Path (Join-Path $PSScriptRoot "_internal"))))
+        newer = [bool]($ytLatest -and -not (Is-Blocked $ytExe) -and
+                       ($ytNow -ne $ytLatest -or -not (Test-Path (Join-Path $PSScriptRoot "_internal"))))
+        blocked = [bool](Is-Blocked $ytExe)
     }
     $mpvExe = Join-Path $PSScriptRoot "mpv.exe"
     if (Test-Path $mpvExe) {
@@ -225,7 +252,8 @@ if ($Check) {
         $report.mpv = [ordered]@{
             installed = if ($built) { $built.ToString('yyyy-MM-dd') } else { "" }
             latest = if ($latestDate) { $latestDate.ToString('yyyy-MM-dd') } else { "" }
-            newer = [bool]($latestDate -and (-not $built -or ($latestDate - $built).TotalDays -gt 30))
+            newer = [bool]($latestDate -and -not (Is-Blocked $mpvExe) -and (-not $built -or ($latestDate - $built).TotalDays -gt 30))
+            blocked = [bool](Is-Blocked $mpvExe)
         }
     }
     $nodeExe = Join-Path $PSScriptRoot "node.exe"
@@ -394,7 +422,11 @@ try {
             $latestDate = [datetime]::ParseExact($mpvRelease.tag_name, "yyyyMMdd", $null)
             Say "latest   : built $($latestDate.ToString('yyyy-MM-dd'))" "DarkGray"
         }
-        if ($latestDate -and $built -and ($latestDate - $built).TotalDays -le 30) {
+        if (Is-Blocked $mpvExe) {
+            # A new build is just as unsigned: replacing it changes nothing,
+            # and without a date it would be downloaded again every time.
+            Say "Windows (Smart App Control) won't let mpv.exe run, so it is left as it is." "Yellow"
+        } elseif ($latestDate -and $built -and ($latestDate - $built).TotalDays -le 30) {
             Say "Recent enough." "Green"
         } elseif ($latestDate) {
             # The app's Update window closes the player just before this runs,
@@ -479,13 +511,21 @@ try {
         Write-Host ""
         Say "yt-dlp" "Cyan"
         if (Test-Path $exePath) {
-            $current = (& $exePath --version 2>$null) -join ""
-            Say "installed: $current" "DarkGray"
+            $current = (Get-VersionOutput $exePath) -join ""
+            if (Is-Blocked $exePath) {
+                Say "Windows (Smart App Control) won't let yt-dlp.exe run, so it is left as it is." "Yellow"
+            } else {
+                Say "installed: $current" "DarkGray"
+            }
         }
-        try {
-            $release = Get-Json "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
-        } catch {
-            Say "Could not reach GitHub: $($_.Exception.Message)" "Yellow"
+        # A blocked one is not replaced: the new one would be refused too,
+        # and with no version to compare it would be fetched every time.
+        if (-not (Is-Blocked $exePath)) {
+            try {
+                $release = Get-Json "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
+            } catch {
+                Say "Could not reach GitHub: $($_.Exception.Message)" "Yellow"
+            }
         }
     }
 
