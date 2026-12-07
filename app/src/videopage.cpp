@@ -38,6 +38,7 @@
 #include <QTextBrowser>
 #include <QTimer>
 #include <QUrl>
+#include <QUrlQuery>
 #include <QVBoxLayout>
 #include <QWindow>
 
@@ -1158,8 +1159,32 @@ VideoPage::VideoPage(QWidget *parent) : QWidget(parent)
         if (!m_songVideo)
             menu.addAction(QStringLiteral("Open in mpv's window"), this, [this] { if (onPopOut) onPopOut(); });
         if (!m_link.isEmpty()) {
-            menu.addAction(QStringLiteral("Watch on YouTube"), this, [this] { QDesktopServices::openUrl(QUrl(m_link)); });
+            // From where it is now (Batin, 2026-12-07), as YouTube's "Copy
+            // video URL at current time" does: "&t=204s". Not on air, and
+            // not in the first seconds, where the start is the same.
+            const int at = int(m_positionNow);
+            const bool timed = !m_isLive && at >= 5;
+            const auto linkAt = [this, at] {
+                QUrl url(m_link);
+                QUrlQuery query(url);
+                query.removeAllQueryItems(QStringLiteral("t"));
+                query.addQueryItem(QStringLiteral("t"), QString::number(at) + QLatin1Char('s'));
+                url.setQuery(query);
+                return url.toString();
+            };
+            if (timed) {
+                menu.addAction(QStringLiteral("Watch on YouTube from %1").arg(clock(at)), this, [this, linkAt] {
+                    if (!m_paused && onTogglePause)
+                        onTogglePause();   // one place playing it, not two
+                    QDesktopServices::openUrl(QUrl(linkAt()));
+                });
+            } else {
+                menu.addAction(QStringLiteral("Watch on YouTube"), this, [this] { QDesktopServices::openUrl(QUrl(m_link)); });
+            }
             menu.addAction(QStringLiteral("Copy video link"), this, [this] { QGuiApplication::clipboard()->setText(m_link); });
+            if (timed)
+                menu.addAction(QStringLiteral("Copy link at %1").arg(clock(at)), this,
+                               [linkAt] { QGuiApplication::clipboard()->setText(linkAt()); });
         }
         if (!menu.isEmpty())
             menu.exec(m_moreActions->mapToGlobal(QPoint(0, m_moreActions->height() + 4)));
@@ -1949,6 +1974,7 @@ void VideoPage::setLive(bool live, bool behind)
 void VideoPage::setTimes(double position, double duration)
 {
     m_duration = duration;
+    m_positionNow = position;
     // On air the end keeps moving: only how long it has been watched. The
     // bar still shows where it is in the hour or so that can be wound back,
     // its right end being what is on air now.

@@ -326,6 +326,7 @@ private:
     int m_maxHeight = 0;
     double m_speedNow = 1;
     double m_duration = 0;
+    double m_positionNow = 0;   // for a link to this moment
     double m_aspect = 16.0 / 9.0;
     bool m_dragging = false;
     bool m_paused = false;
