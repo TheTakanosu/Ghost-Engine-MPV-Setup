@@ -1268,9 +1268,16 @@ void SearchPage::fillHome(bool reset)
             }
         m_homeQueries.clear();
         if (m_homeChannel.isEmpty())
-            for (const QString &q : QSettings().value("search/recentYouTube").toStringList())
+            for (const QString &q : QSettings().value("search/recentYouTube").toStringList()) {
+                // A pasted link opened its video; searched as words, it
+                // found the videos named after that link: rickroll jokes
+                // titled "https://youtu.be/dQw4w9WgXcQ" (Batin, 2026-12-07).
+                if (q.contains(QLatin1String("://")) || q.contains(QLatin1String("youtu.be/")) ||
+                    q.contains(QLatin1String("youtube.com/")) || !ytmusic::videoIdIn(q).isEmpty())
+                    continue;
                 if (m_homeQueries.size() < 6 && !m_homeQueries.contains(q, Qt::CaseInsensitive))
                     m_homeQueries << q;
+            }
         m_homeGrid->verticalScrollBar()->setValue(0);
     }
     if (!m_homeChannel.isEmpty() || (m_homeSeeds.isEmpty() && m_homeQueries.isEmpty())) {
