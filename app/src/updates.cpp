@@ -642,6 +642,18 @@ const QList<QPair<QString, QStringList>> &allNotes()
             "A live stream paused for a long while goes on from where you paused it, without the timeline sliding back.",
             "The speed and quality menus no longer leave their button stuck when closed by a click on the video.",
         }},
+        {QStringLiteral("1.8.1"), {
+            "Chapters: the seek line shows a video's chapters, the one playing is named beside the time, and a list of them is under the description.",
+            "Back and Forward list where they lead on a right-click, with each video's picture.",
+            "Go to the artist opens the song's own artist, not the biggest one of that name, and the player bar names every artist of a song, each a link.",
+            "A song from a Spotify list no longer plays someone else's song when YouTube does not have it.",
+            "Links, times and hashtags in comments can be clicked; a time takes the video there.",
+            "Watch on YouTube opens at the second you are at, and the ... menu copies a link to that moment.",
+            "A video whose sound YouTube refused to send is opened again from the same second, instead of playing on in silence.",
+            "A video that froze on a broken piece asks for it again, and a quality change goes on from the same second.",
+            "History keeps a song on repeat as one entry (xN), and Channels you follow shows seven, then Show more.",
+            "When Windows' Smart App Control blocks mpv or yt-dlp, the app says so, and Update keeps working.",
+        }},
     };
     return notes;
 }
