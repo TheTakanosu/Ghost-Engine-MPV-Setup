@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
 #include <QLocalSocket>
@@ -89,7 +90,9 @@ class ListeningStats {
 public:
     struct Song { QString key, title, artist, id; int plays = 0; };
     struct Count { QString name; int plays = 0; };
-    struct Entry { QDateTime at; QString title, artist, id, list; bool video = false; };
+    // `times`: plays in a row, as one entry (a song on repeat, Batin,
+    // 2026-12-11: Y4VRUM 97 times running had filled the history).
+    struct Entry { QDateTime at; QString title, artist, id, list; bool video = false; int times = 1; };
     static constexpr int kHistoryMax = 1000;
     static constexpr int kHistoryDays = 90;
 
@@ -101,6 +104,8 @@ public:
     void setKeepHistory(bool on);
     void clearHistory();
     QList<Entry> history() const;
+    static bool sameEntry(const QJsonObject &a, const QJsonObject &b);
+    static QJsonArray compacted(const QJsonArray &history);
     // Removes every play of one song or video from the history and its plays
     // from the counts, as YouTube's "Remove from watch history" (Batin,
     // 2026-11-21: plays from testing filled the home). By id, or by title and

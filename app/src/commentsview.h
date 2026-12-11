@@ -5,6 +5,7 @@
 #include <QHash>
 #include <QPixmap>
 #include <QWidget>
+#include <QUrl>
 #include <functional>
 
 class QLabel;
@@ -23,6 +24,10 @@ public:
 
     std::function<void(const QString &videoId, Done)> fetchFirst;
     std::function<void(const QString &token, Done)> fetchMore;
+    // A comment's links, times and hashtags made links as in the
+    // description (Batin, 2026-12-11), and what a click on one does.
+    std::function<QString(const QString &text)> linkify;
+    std::function<void(const QUrl &url)> onLink;
 
     // A new video: what was shown goes, and its comments load when seen.
     void setVideo(const QString &videoId);

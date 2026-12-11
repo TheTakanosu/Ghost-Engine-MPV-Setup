@@ -432,6 +432,10 @@ Item lockupItem(const QJsonObject &row, bool channelLine)
     const QJsonObject meta = first(row.value("metadata"), "lockupMetadataViewModel");
     item.title = meta.value("title").toObject().value("content").toString();
     const QJsonArray lines = first(meta, "contentMetadataViewModel").value("metadataRows").toArray();
+    // A single line is views and age only: gokalaf's "ÖĞRENCİ İŞİ: HARBİYE"
+    // came with no channel line, and "1 day ago" stood in for its channel
+    // on the video page (Batin, 2026-12-11).
+    channelLine = channelLine && lines.size() >= 2;
     QStringList extra;
     for (int i = 0; i < lines.size(); ++i) {
         for (const QJsonValue &part : lines[i].toObject().value("metadataParts").toArray()) {

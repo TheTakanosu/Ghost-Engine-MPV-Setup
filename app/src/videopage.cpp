@@ -1274,6 +1274,15 @@ VideoPage::VideoPage(QWidget *parent) : QWidget(parent)
     info->addSpacing(6);
     info->addWidget(m_card);
     m_comments = new CommentsView;
+    m_comments->linkify = linkify;
+    m_comments->onLink = [this](const QUrl &url) {
+        if (url.scheme() == "seek") {
+            if (onSeek)
+                onSeek(url.path().toDouble());
+        } else {
+            QDesktopServices::openUrl(url);
+        }
+    };
     info->addWidget(m_comments);
 
     // The whole page scrolls, as YouTube's does: the picture goes up and out
@@ -1527,6 +1536,12 @@ QWidget *VideoPage::buildControls()
     m_seek->installEventFilter(this);
     m_time = new QLabel(QStringLiteral("--:-- / --:--"));
     m_time->setObjectName("videoTime");
+    // A click shows what is left (-38:00 / 40:00), another what has passed
+    // (Batin, 2026-12-11). Kept for the next videos.
+    m_time->setCursor(Qt::PointingHandCursor);
+    m_time->setToolTip(QStringLiteral("Show the time left"));
+    m_time->installEventFilter(this);
+    m_showLeft = QSettings().value("video/timeLeft", false).toBool();
     // A stream on air (Batın, 2026-11-09): a red "LIVE" at its edge; paused
     // or wound back, "Go live" takes it to what is on air now.
     m_live = new QPushButton;
@@ -1980,6 +1995,8 @@ void VideoPage::setTimes(double position, double duration)
     // its right end being what is on air now.
     if (m_isLive)
         m_time->setText(clock(position));
+    else if (m_showLeft && duration > 0 && position >= 0)
+        m_time->setText(QStringLiteral("-") + clock(qMax(0.0, duration - position)) + QStringLiteral(" / ") + clock(duration));
     else
         m_time->setText(clock(position) + QStringLiteral(" / ") + clock(duration));
     if (!m_dragging)
@@ -2196,7 +2213,8 @@ void VideoPage::setChannelFace(const QPixmap &face)
 
 void VideoPage::setChannelName(const QString &name)
 {
-    if (m_channel->text().isEmpty())
+    // The video's own answer wins over what the list it came from said.
+    if (!name.trimmed().isEmpty())
         m_channel->setText(name);
 }
 
@@ -2293,6 +2311,14 @@ void VideoPage::setChannel(const QString &channelId, bool following)
 
 bool VideoPage::eventFilter(QObject *watched, QEvent *event)
 {
+    if (watched == m_time && event->type() == QEvent::MouseButtonRelease &&
+        static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) {
+        m_showLeft = !m_showLeft;
+        QSettings().setValue("video/timeLeft", m_showLeft);
+        m_time->setToolTip(m_showLeft ? QStringLiteral("Show the time passed") : QStringLiteral("Show the time left"));
+        setTimes(m_positionNow, m_duration);
+        return true;
+    }
     // The timeline's picture under the mouse on the seek line.
     if (watched == m_seek && m_seek) {
         if (event->type() == QEvent::MouseMove && !m_dragging) {

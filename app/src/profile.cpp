@@ -315,12 +315,21 @@ void ListeningStats::played(const QString &title, const QString &artist, const Q
     songs[key] = song;
     m_data[kind] = songs;
     if (keepsHistory()) {
-        QJsonArray history = m_data.value("history").toArray();
+        QJsonArray history = compacted(m_data.value("history").toArray());
         QJsonObject entry{{"at", QDateTime::currentDateTime().toString(Qt::ISODate)}, {"title", title},
                           {"artist", artist}, {"id", id}, {"list", list}};
         if (video)
             entry["video"] = true;
-        history.prepend(entry);
+        // The same again right after: one entry, counted (×N), so a song on
+        // repeat does not push the rest of the history out.
+        if (!history.isEmpty() && sameEntry(history.first().toObject(), entry)) {
+            QJsonObject last = history.first().toObject();
+            last["times"] = qMax(1, last.value("times").toInt()) + 1;
+            last["at"] = entry.value("at");
+            history[0] = last;
+        } else {
+            history.prepend(entry);
+        }
         // The last kHistoryMax plays of the last kHistoryDays days.
         const QDateTime oldest = QDateTime::currentDateTime().addDays(-kHistoryDays);
         while (!history.isEmpty() && (history.size() > kHistoryMax ||
@@ -502,6 +511,34 @@ int ListeningStats::forget(const QString &id, const QString &title, const QStrin
     return removed;
 }
 
+bool ListeningStats::sameEntry(const QJsonObject &a, const QJsonObject &b)
+{
+    if (a.value("video").toBool() != b.value("video").toBool())
+        return false;
+    const QString ia = a.value("id").toString(), ib = b.value("id").toString();
+    if (!ia.isEmpty() && !ib.isEmpty())
+        return ia == ib;
+    return a.value("title").toString().compare(b.value("title").toString(), Qt::CaseInsensitive) == 0 &&
+           a.value("artist").toString().compare(b.value("artist").toString(), Qt::CaseInsensitive) == 0;
+}
+
+// Plays in a row of one song as one entry: older histories kept each.
+QJsonArray ListeningStats::compacted(const QJsonArray &history)
+{
+    QJsonArray out;
+    for (const QJsonValue &v : history) {
+        const QJsonObject o = v.toObject();
+        if (!out.isEmpty() && sameEntry(out.last().toObject(), o)) {
+            QJsonObject newer = out.last().toObject();   // newest first: keeps its time
+            newer["times"] = qMax(1, newer.value("times").toInt()) + qMax(1, o.value("times").toInt());
+            out[out.size() - 1] = newer;
+        } else {
+            out.append(o);
+        }
+    }
+    return out;
+}
+
 QList<ListeningStats::Entry> ListeningStats::history() const
 {
     QList<Entry> out;
@@ -509,7 +546,7 @@ QList<ListeningStats::Entry> ListeningStats::history() const
         const QJsonObject o = v.toObject();
         out.append({QDateTime::fromString(o.value("at").toString(), Qt::ISODate), o.value("title").toString(),
                     o.value("artist").toString(), o.value("id").toString(), o.value("list").toString(),
-                    o.value("video").toBool()});
+                    o.value("video").toBool(), qMax(1, o.value("times").toInt())});
     }
     return out;
 }
@@ -595,7 +632,7 @@ QList<ListeningStats::Count> ListeningStats::topArtistsThisMonth(int count) cons
             continue;
         Count &c = by[e.artist.toLower()];
         c.name = e.artist;
-        ++c.plays;
+        c.plays += e.times;
     }
     QList<Count> all = by.values();
     std::stable_sort(all.begin(), all.end(), [](const Count &a, const Count &b) { return a.plays > b.plays; });

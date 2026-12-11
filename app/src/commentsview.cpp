@@ -155,6 +155,20 @@ QWidget *CommentsView::row(const ytmusic::Comment &c, bool reply)
     body->addLayout(top);
     auto *text = words(c.text, QStringLiteral("color: @textBody; font-size: 10.5pt; background: transparent;"));
     text->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    if (linkify) {
+        QString html = linkify(c.text);
+        if (html.contains(QLatin1String("<a "))) {
+            html.replace(QStringLiteral("<a href"), QStringLiteral("<a style=\"color: %1; text-decoration: none;\" href")
+                                                        .arg(theme::accentText().name()));
+            text->setTextFormat(Qt::RichText);
+            text->setText(html);
+            text->setTextInteractionFlags(Qt::TextBrowserInteraction);
+            connect(text, &QLabel::linkActivated, this, [this](const QString &link) {
+                if (onLink)
+                    onLink(QUrl(link));
+            });
+        }
+    }
     body->addWidget(text);
     if (!c.likes.isEmpty() || !c.replies.isEmpty()) {
         auto *foot = new QHBoxLayout;

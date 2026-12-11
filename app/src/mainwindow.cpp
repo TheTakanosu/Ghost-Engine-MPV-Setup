@@ -1568,7 +1568,10 @@ MainWindow::MainWindow()
     m_nowPlaying->onArtist = [this](const QString &name) {
         // No mpv yet (the app just opened, the bar waiting where it left
         // off): the artist kept with that song.
-        if (!m_mpv.connected()) {
+        // Or a video playing on the YouTube side: the bar keeps the song
+        // waiting, and its artist is that song's, not the video's channel
+        // (Batin, 2026-12-11: Metukan opened Jynxzi Esports).
+        if (!m_mpv.connected() || m_nowPlaying->detached()) {
             goToArtist(name.isEmpty() ? QSettings().value("resume/artist").toString() : name,
                        QSettings().value("resume/id").toString());
             return;
@@ -2123,7 +2126,13 @@ MainWindow::MainWindow()
             }
         }
         // A reload at a second has started playing: later files start at 0.
-        if (name == "time-pos" && m_resetStart && m_mpv.property("time-pos").toDouble() > 0) {
+        // Only once the old file has gone (time-pos unavailable in between):
+        // the old one's next tick came first and put `start` back before
+        // the reload, so a video changed to 720p at 3:49 began at 0:00
+        // (Batin, 2026-12-11).
+        if (name == "time-pos" && m_resetStart && !m_mpv.property("time-pos").isValid())
+            m_resetStartReloaded = true;
+        if (name == "time-pos" && m_resetStart && m_resetStartReloaded && m_mpv.property("time-pos").toDouble() > 0) {
             m_resetStart = false;
             m_mpv.setProperty("start", "none");
         }
@@ -3497,6 +3506,10 @@ QWidget *MainWindow::buildPlaylistPage()
         return m_covers.get(idForTarget(index.data(Qt::UserRole).toString()), ThumbnailCache::Size::Card);
     }, m_songs);
     m_songs->setItemDelegate(m_rowDelegateSongs);
+    // A song list's artist names are links (see the click in eventFilter).
+    tiles::SongDelegate::underlineArtists(m_songs, [this] {
+        return m_songs->itemDelegate() == m_rowDelegateSongs && m_library.playlists().value(m_open).audio;
+    });
     m_cardDelegate = new tiles::VideoCardDelegate([this](const QModelIndex &index) {
         return m_covers.get(idForTarget(index.data(Qt::UserRole).toString()), ThumbnailCache::Size::Hero);
     }, m_songs);
@@ -4194,7 +4207,9 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
             const QString name = tiles::SongDelegate::artistAt(m_songs->visualItemRect(item), m_songs->font(),
                                                                item->data(tiles::kArtistRole).toString(), mouse->position());
             if (!name.isEmpty()) {
-                goToArtist(name);
+                // The song tells which artist of that name (a search entry
+                // has its match once played).
+                goToArtist(name, idForTarget(item->data(Qt::UserRole).toString()));
                 return true;
             }
         }
@@ -4674,7 +4689,13 @@ QString MainWindow::likedPath(bool make)
 
 void MainWindow::toggleLiked()
 {
-    const auto [artist, track] = playingSong();
+    const auto [first, track] = playingSong();
+    // Every artist, as YouTube Music credits them: a song liked as "Metukan
+    // - ..." showed among Metukan's liked songs but not Langa's or Moozy's
+    // (Batin, 2026-12-11). Only a credit that names the first one.
+    QString artist = m_mpv.property("metadata/by-key/artist").toString().trimmed();
+    if (artist.isEmpty() || !artist.contains(first, Qt::CaseInsensitive))
+        artist = first;
     toggleLiked(playingTarget(), track.isEmpty() ? m_mpv.property("media-title").toString().trimmed()
                                                  : (artist.isEmpty() ? track : artist + QStringLiteral(" - ") + track));
     updateMedia();   // the taskbar's like button too
@@ -4822,6 +4843,11 @@ void MainWindow::goToArtist(const QString &artists, const QString &videoId)
     const QString name = artists.split(between, Qt::SkipEmptyParts).value(0).trimmed();
     if (name.isEmpty())
         return;
+    // An artist is the music side's: from the YouTube side, back to it.
+    if (m_youtubeLayout) {
+        setYouTubeLayout(false, true, [this, artists, videoId] { goToArtist(artists, videoId); });
+        return;
+    }
     if (m_pages->currentWidget() != m_searchPage) {
         QWidget *now = m_pages->currentWidget();
         m_beforeSearch = now == m_videoPage || now == m_lyricsView ? m_pages->widget(0) : now;
@@ -5652,7 +5678,8 @@ void MainWindow::refreshProfile()
         const QString list = e.list.isEmpty() ? QString() : Playlist::peek(e.list).name;
         const QString sub = e.artist.isEmpty() ? list
                           : list.isEmpty() ? e.artist : e.artist + QStringLiteral("  ·  ") + list;
-        plays.append({e.title, sub, when, m_covers.get(e.id, ThumbnailCache::Size::Card), e.video});
+        plays.append({e.times > 1 ? QStringLiteral("%1  \u00D7%2").arg(e.title).arg(e.times) : e.title, sub, when,
+                      m_covers.get(e.id, ThumbnailCache::Size::Card), e.video});
     }
     m_profilePage->setHistory(plays, history.size() > m_historyShown, ListeningStats::keepsHistory());
 
@@ -5916,6 +5943,10 @@ QWidget *MainWindow::buildYouTubeSidebar()
                                             QStringLiteral("QListWidget { background: transparent; color: @text; }"))
                                    .replace(QStringLiteral("border-radius: 8px; color: @text; }"), QStringLiteral("border-radius: 8px; }")));
     connect(m_ytChannels, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
+        if (item->data(kChannelNameRole).toString() == QLatin1String("__more__")) {
+            showMoreChannels(!m_ytChannelsAll);
+            return;
+        }
         const QString id = item->data(Qt::UserRole).toString();
         // Always the channel, on air or not: the stream is its first card
         // there, and its picture on the page starts it (Batin, 2026-12-05:
@@ -6071,6 +6102,15 @@ void MainWindow::fillYouTubeSidebar()
         row->setData(kChannelNameRole, name);
         row->setToolTip("Click for its videos, right-click to unfollow");
         m_ytChannels->addItem(row);
+    }
+    // A long list tires the eye (Batin, 2026-12-11): the first few, then
+    // "Show more"; all of them end with "Show less", as YouTube's own.
+    if (m_ytChannels->count() > kChannelsShown + 2) {
+        auto *more = new QListWidgetItem;
+        more->setData(kChannelNameRole, QStringLiteral("__more__"));
+        more->setHidden(m_ytCompact);
+        m_ytChannels->addItem(more);
+        showMoreChannels(m_ytChannelsAll);
     }
     if (!m_ytChannels->count()) {
         auto *row = new QListWidgetItem("None yet: Follow on a video's channel card");
@@ -8414,6 +8454,7 @@ void MainWindow::armStartReset(int entry)
     // second, it is put back to none once that entry plays or another comes.
     m_resetStart = true;
     m_resetStartPos = entry;
+    m_resetStartReloaded = !m_mpv.connected() || !m_mpv.property("time-pos").isValid();
 }
 
 void MainWindow::restartPlayer(const QueuedPlay &q, double seconds)
@@ -11808,4 +11849,17 @@ void MainWindow::importSpotify()
         reopenAfter(path);
     };
     dialog->show();
+}
+
+void MainWindow::showMoreChannels(bool all)
+{
+    m_ytChannelsAll = all;
+    const int count = m_ytChannels->count();
+    if (count == 0 || m_ytChannels->item(count - 1)->data(kChannelNameRole).toString() != QLatin1String("__more__"))
+        return;
+    for (int i = 0; i < count - 1; ++i)
+        m_ytChannels->item(i)->setHidden(!all && i >= kChannelsShown);
+    QListWidgetItem *more = m_ytChannels->item(count - 1);
+    more->setText(m_ytCompact ? QString() : all ? QStringLiteral("Show less") : QStringLiteral("Show more"));
+    more->setForeground(theme::c().dim);
 }

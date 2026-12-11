@@ -327,6 +327,7 @@ private:
     double m_speedNow = 1;
     double m_duration = 0;
     double m_positionNow = 0;   // for a link to this moment
+    bool m_showLeft = false;    // the time shows what is left
     double m_aspect = 16.0 / 9.0;
     bool m_dragging = false;
     bool m_paused = false;

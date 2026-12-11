@@ -3,6 +3,7 @@
 #include <QWidget>
 
 #include <QPixmap>
+#include <QAbstractItemView>
 #include <QStyledItemDelegate>
 #include <QVector>
 #include <functional>
@@ -152,6 +153,10 @@ public:
     // The artist named under the title at `at` ("A, B & C" holds three), or
     // empty: a click there opens the artist's page (Batin, 2026-12-05).
     static QString artistAt(const QRect &rowRect, const QFont &font, const QString &byline, const QPointF &at);
+    // The name under the mouse underlined, as Spotify's links (Batin,
+    // 2026-12-11), with a hand over it. `enabled` says whether the list's
+    // artist names lead anywhere (a song list's do, a video list's not).
+    static void underlineArtists(QAbstractItemView *list, std::function<bool()> enabled = {});
 
 private:
     CoverFor m_coverFor;

@@ -501,6 +501,10 @@ private:
     QString m_videoListPath;
     bool m_resetStart = false;       // a quality change reloaded at a second
     int m_resetStartPos = -1;        // the entry reloaded there
+    static constexpr int kChannelsShown = 7;   // followed channels before "Show more"
+    bool m_ytChannelsAll = false;
+    void showMoreChannels(bool all);
+    bool m_resetStartReloaded = false;   // the old file has ended since (time-pos was unavailable)
     void armStartReset(int entry);
     QHash<QString, QString> m_descriptions;   // video id -> its description
     QString m_describing;            // the id being fetched

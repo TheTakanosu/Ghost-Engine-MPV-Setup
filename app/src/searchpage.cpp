@@ -1,5 +1,7 @@
 #include "searchpage.h"
 
+#include <QSet>
+
 #include "channelheader.h"
 
 #include "icons.h"
@@ -284,6 +286,7 @@ SearchPage::SearchPage(ThumbnailCache &covers, QWidget *parent) : QWidget(parent
     column->addWidget(m_librarySection);
 
     m_songsList = makeList(false);
+    tiles::SongDelegate::underlineArtists(m_songsList);
     m_songsMore = linkButton("Show all");
     m_songsSection = section("Songs", m_songsList, m_songsMore);
     column->addWidget(m_songsSection);
@@ -450,6 +453,7 @@ SearchPage::SearchPage(ThumbnailCache &covers, QWidget *parent) : QWidget(parent
     });
 
     m_listSongs = makeList(true);
+    tiles::SongDelegate::underlineArtists(m_listSongs);
     auto *songsBox = new QVBoxLayout;
     songsBox->setContentsMargins(20, 0, 16, 0);
     songsBox->setSpacing(4);
@@ -1711,7 +1715,7 @@ bool SearchPage::eventFilter(QObject *watched, QEvent *event)
                 : QString();
             if (!name.isEmpty()) {
                 const bool fromResults = list == m_songsList;
-                openArtistNamed(name);
+                openArtistNamed(name, song.id);  // which of that name: the song's
                 if (fromResults)
                     setOrigin(true);
                 return true;
@@ -1965,6 +1969,7 @@ void SearchPage::buildArtistView()
     sections->setContentsMargins(28, 0, 28, 0);
     sections->setSpacing(26);
     m_artistSongs = makeList(false);
+    tiles::SongDelegate::underlineArtists(m_artistSongs);
     m_artistSongsSection = section("Popular", m_artistSongs);
     sections->addWidget(m_artistSongsSection);
     connect(m_artistSongs, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem *item) {
@@ -2057,9 +2062,20 @@ void SearchPage::fillArtistLiked()
     for (const QString &name : {m_artist.name, m_artistAsked})
         if (!artistKey(name).isEmpty() && !keys.contains(artistKey(name)))
             keys << artistKey(name);
+    // A song liked under its first artist only ("Metukan - ...") still
+    // counts on another credited artist's page when the page lists it.
+    // Its singles count by name: Langa's page has "##kayboldumgözlerinde" as
+    // a single, not among the five most played.
+    QSet<QString> onPage, singles;
+    for (const ytmusic::Item &it : m_artist.songs)
+        if (!it.id.isEmpty())
+            onPage.insert(it.id);
+    for (const ytmusic::Item &it : m_artist.singles)
+        singles.insert(it.title.trimmed().toLower());
     if (likedSongs && !keys.isEmpty())
         for (const ytmusic::Item &it : likedSongs())
-            if (byArtist(it, keys))
+            if (byArtist(it, keys) || (!it.id.isEmpty() && onPage.contains(it.id)) ||
+                singles.contains(it.title.trimmed().toLower()))
                 m_artistLikedItems << it;
     const int count = m_artistLikedItems.size();
     constexpr int kShown = 5;

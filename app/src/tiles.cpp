@@ -11,6 +11,8 @@
 #include <QPainterPath>
 #include <QCursor>
 #include <QWidget>
+#include <QAbstractItemView>
+#include <QMouseEvent>
 
 namespace tiles {
 
@@ -557,6 +559,35 @@ void SongDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
     painter->drawText(artistLine, Qt::AlignLeft | Qt::AlignBottom,
                       QFontMetrics(option.font).elidedText(index.data(kArtistRole).toString(),
                                                            Qt::ElideRight, int(artistLine.width())));
+    // The artist under the mouse: underlined (see underlineArtists).
+    if (option.widget && option.widget->property("hoverRow").toInt() == index.row() &&
+        !option.widget->property("hoverArtist").toString().isEmpty()) {
+        const QString wanted = option.widget->property("hoverArtist").toString();
+        QString names = index.data(kArtistRole).toString();
+        const int dot = names.indexOf(QStringLiteral("  \u2022  "));
+        if (dot >= 0)
+            names.truncate(dot);
+        static const QRegularExpression split(QStringLiteral(R"(, | & | x | feat\. )"));
+        const QFontMetricsF metrics(option.font);
+        qreal x = artistLine.left();
+        int from = 0;
+        while (from <= names.size()) {
+            const QRegularExpressionMatch m = split.match(names, from);
+            const int end = m.hasMatch() ? int(m.capturedStart()) : int(names.size());
+            const QString name = names.mid(from, end - from);
+            const qreal w = metrics.horizontalAdvance(name);
+            if (name.trimmed() == wanted) {
+                const qreal y = artistLine.bottom() - metrics.descent() + 1.5;
+                painter->setPen(QPen(theme::muted(), 1));
+                painter->drawLine(QPointF(x, y), QPointF(qMin(x + w, artistLine.right()), y));
+                break;
+            }
+            if (!m.hasMatch())
+                break;
+            x += w + metrics.horizontalAdvance(m.captured());
+            from = int(m.capturedEnd());
+        }
+    }
     painter->restore();
 }
 
@@ -745,3 +776,58 @@ void VideoCardDelegate::paint(QPainter *painter, const QStyleOptionViewItem &opt
 }
 
 } // namespace tiles
+
+namespace {
+
+// Follows the mouse over a song list for SongDelegate::underlineArtists.
+class ArtistHover : public QObject {
+public:
+    ArtistHover(QAbstractItemView *list, std::function<bool()> enabled)
+        : QObject(list), m_list(list), m_enabled(std::move(enabled)) {}
+
+protected:
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        if (event->type() == QEvent::MouseMove) {
+            const QPointF at = static_cast<QMouseEvent *>(event)->position();
+            const QModelIndex index = m_list->indexAt(at.toPoint());
+            QString name;
+            if (index.isValid() && (!m_enabled || m_enabled()))
+                name = tiles::SongDelegate::artistAt(m_list->visualRect(index), m_list->font(),
+                                                     index.data(tiles::kArtistRole).toString(), at);
+            show(name.isEmpty() ? -1 : index.row(), name);
+        } else if (event->type() == QEvent::Leave) {
+            show(-1, QString());
+        }
+        return false;
+    }
+
+private:
+    void show(int row, const QString &name)
+    {
+        if (row == m_list->property("hoverRow").toInt() && name == m_list->property("hoverArtist").toString())
+            return;
+        const int old = m_list->property("hoverRow").toInt();
+        m_list->setProperty("hoverRow", row);
+        m_list->setProperty("hoverArtist", name);
+        if (name.isEmpty())
+            m_list->viewport()->unsetCursor();
+        else
+            m_list->viewport()->setCursor(Qt::PointingHandCursor);
+        for (int r : {old, row})
+            if (r >= 0)
+                m_list->viewport()->update(m_list->visualRect(m_list->model()->index(r, 0)));
+    }
+
+    QAbstractItemView *m_list;
+    std::function<bool()> m_enabled;
+};
+
+} // namespace
+
+void tiles::SongDelegate::underlineArtists(QAbstractItemView *list, std::function<bool()> enabled)
+{
+    list->setMouseTracking(true);
+    list->setProperty("hoverRow", -1);
+    list->viewport()->installEventFilter(new ArtistHover(list, std::move(enabled)));
+}
