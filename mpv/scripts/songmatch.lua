@@ -24,7 +24,10 @@ end
 local utils = require 'mp.utils'
 
 local YTDLP = mp.find_config_file("yt-dlp.exe") or "yt-dlp"
-local GIVE_UP_AFTER = 15     -- seconds before an unanswered search plays as is
+local GIVE_UP_AFTER = 15     -- seconds before a YouTube Music pick still being checked plays
+-- With nothing left to bet on, the search goes on this long before the entry
+-- plays as is: YouTube's first result for an unknown song is someone else's.
+local LAST_RESORT_AFTER = 45
 -- Anything longer is a compilation, not the song. It was 15 minutes, which
 -- skipped every long piece: a 23-minute concerto movement from a Spotify list
 -- never played (Batin, 2026-12-05). A compilation now has to say so in its
@@ -243,10 +246,11 @@ local function quick_credit(id, artist, everyone, done)
     end)
 end
 
-local function credited(id, artist, done, everyone)
+local function credited(id, artist, done, everyone, doubted)
     if not artist then done(true) return end
     quick_credit(id, artist, everyone, function(settled)
         if settled then done(true) return end
+        if doubted then doubted() end
         credited_fully(id, artist, done, everyone)
     end)
 end
@@ -360,10 +364,14 @@ local function resolve(query, title, audio, done)
     -- song in another version ("bye - super slowed" as a slowed + reverb edit),
     -- and the entry is skipped when it is some other song or there is none.
     -- A search that failed outright leaves the entry to play as before.
+    -- The same name alone is not the same song: "Gülmek İçin" by lorche,
+    -- not on YouTube at all, would have played No.1's "Gülmek İçin" (Miras,
+    -- 2026-12-11). A near version names the artist in its title or channel.
     local function fallback(entries)
         if not entries then return false end
         local first = entries[1]
-        if first and first.id and has(norm(first.title), bare_track(track)) then
+        if first and first.id and has(norm(first.title), bare_track(track))
+            and names_match(table.concat({first.title or "", first.channel or first.uploader or ""}, "|"), artist, everyone) then
             return first.id
         end
         return SKIP
@@ -399,8 +407,17 @@ local function resolve(query, title, audio, done)
         credited(id, artist, function(yes)
             if yes then finish(key, id, query) return end
             mp.msg.verbose(id .. " is not by " .. artist .. ", searching youtube")
+            -- Not a pick any more: the time limit in on_load played it while
+            -- YouTube was still being searched (Miras, 2026-12-11: another
+            -- artist's song under the list's title, now and then).
+            candidate[key] = nil
             plain_search()
-        end, everyone)
+        end, everyone, function()
+            -- The channel names someone else ("Göksel - Topic" for lorche's
+            -- "Gülmek İçin"): no longer the bet for the time limit, though
+            -- the full look may still find the artist among the credits.
+            candidate[key] = nil
+        end)
     end)
 end
 
@@ -468,7 +485,14 @@ mp.add_hook("on_load", 8, function(hook)
     -- (measured: 8.6 s per yt-dlp call on a laptop at 9% battery). The
     -- YouTube Music pick is then a better bet than YouTube's own first
     -- result, which costs one more yt-dlp call and played another upload.
-    mp.add_timeout(GIVE_UP_AFTER, function() use(candidate[query] or candidate["video:" .. query]) end)
+    -- Only a pick not yet turned down: one that named another artist is
+    -- dropped from `candidate`, and the search then gets until
+    -- LAST_RESORT_AFTER before the entry plays as is.
+    mp.add_timeout(GIVE_UP_AFTER, function()
+        local id = candidate[query] or candidate["video:" .. query]
+        if id then use(id) end
+    end)
+    mp.add_timeout(LAST_RESORT_AFTER, function() use(nil) end)
     -- "Mini video" asks for this one song's video.
     local once = mp.get_property_native("user-data/ghost/video-once")
     local single = type(once) == "string" and once ~= "" and once == mp.get_property("path", "")
