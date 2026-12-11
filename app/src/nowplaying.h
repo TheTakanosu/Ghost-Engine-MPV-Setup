@@ -56,8 +56,9 @@ public:
     std::function<bool()> canLike;
     std::function<bool()> isLiked;
     std::function<void()> onLike;
-    // The artist line clicked: the artist's page.
-    std::function<void()> onArtist;
+    // An artist's name clicked: that artist's page. The line names every
+    // artist of the song ("Metukan, Langa, Moozy"), each a link of its own.
+    std::function<void(const QString &name)> onArtist;
     // Play/pause right-clicked: the sleep timer's menu.
     std::function<void(const QPoint &global)> onSleepMenu;
     // A small "Private" mark beside the song while a private session is on.
@@ -93,7 +94,7 @@ private:
     QPushButton *m_like = nullptr;
     QWidget *m_leftBox = nullptr;
     int titleRoom() const;
-    QLabel *m_subtitle;
+    QWidget *m_subtitle;   // one link per artist, commas between
     QLabel *m_private = nullptr;
     QLabel *m_elapsed;
     QLabel *m_total;

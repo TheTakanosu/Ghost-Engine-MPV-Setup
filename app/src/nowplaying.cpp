@@ -127,11 +127,10 @@ NowPlayingBar::NowPlayingBar(MpvClient *mpv, ThumbnailCache *covers, QWidget *pa
     m_cover->installEventFilter(this);
     m_title = new QLabel;
     m_title->setObjectName("npTitle");
-    m_subtitle = new QLabel;
-    m_subtitle->setObjectName("npSubtitle");
-    theme::hoverLink(m_subtitle);
-    m_subtitle->setToolTip("Go to the artist");
-    m_subtitle->installEventFilter(this);
+    m_subtitle = new QWidget;
+    auto *names = new QHBoxLayout(m_subtitle);
+    names->setContentsMargins(0, 0, 0, 0);
+    names->setSpacing(0);
     // The list and the place in it, beside the artist's name but not part of
     // the link (only the name is underlined under the mouse).
     m_where = new QLabel;
@@ -359,9 +358,9 @@ bool NowPlayingBar::eventFilter(QObject *watched, QEvent *event)
             emit openPlaying();
         return true;
     }
-    if (watched == m_subtitle && event->type() == QEvent::MouseButtonRelease) {
+    if (event->type() == QEvent::MouseButtonRelease && watched->property("artist").isValid()) {
         if (onArtist)
-            onArtist();
+            onArtist(watched->property("artist").toString());
         return true;
     }
     if (event->type() != QEvent::Wheel)
@@ -406,7 +405,32 @@ void NowPlayingBar::setDetached(bool on)
 
 void NowPlayingBar::setSubtitle(const QString &artist, const QString &where)
 {
-    m_subtitle->setText(artist);
+    // Every artist a link of its own, as Spotify's bar: "Release - Topic"
+    // led only to Metukan, Langa and Moozy were out of reach (Batin,
+    // 2026-12-11). Asked again only when the line changes.
+    if (m_subtitle->property("line").toString() != artist) {
+        m_subtitle->setProperty("line", artist);
+        QLayout *row = m_subtitle->layout();
+        while (QLayoutItem *item = row->takeAt(0)) {
+            if (QWidget *w = item->widget()) w->deleteLater();
+            delete item;
+        }
+        const QStringList names = artist.split(QStringLiteral(", "), Qt::SkipEmptyParts);
+        for (int i = 0; i < names.size(); ++i) {
+            if (i > 0) {
+                auto *comma = new QLabel(QStringLiteral(", "));
+                comma->setObjectName("npSubtitle");
+                row->addWidget(comma);
+            }
+            auto *name = new QLabel(names[i].trimmed());
+            name->setObjectName("npSubtitle");
+            name->setProperty("artist", names[i].trimmed());
+            name->setToolTip(QStringLiteral("Go to %1").arg(names[i].trimmed()));
+            theme::hoverLink(name);
+            name->installEventFilter(this);
+            row->addWidget(name);
+        }
+    }
     m_subtitle->setVisible(!artist.isEmpty());
     m_where->setText(artist.isEmpty() || where.isEmpty() ? where : QStringLiteral("  \u00B7  ") + where);
 }
@@ -512,13 +536,18 @@ void NowPlayingBar::onProperty(const QString &name)
     // Detached, only the volume is the bar's: the rest is the video's.
     if (m_detached && name != QLatin1String("mute") && name != QLatin1String("volume"))
         return;
-    if (name == "media-title" || name == "metadata/by-key/uploader" || name == "playlist-pos" ||
+    if (name == "media-title" || name == "metadata/by-key/uploader" || name == "metadata/by-key/artist" || name == "playlist-pos" ||
         name == "playlist-count" || name == "path") {
         const QString title = m_mpv->property("media-title").toString();
         m_title->setText(QFontMetrics(m_title->font()).elidedText(title, Qt::ElideRight, titleRoom()));
         m_title->setToolTip(title);
         refreshLike();
-        const QString uploader = m_mpv->property("metadata/by-key/uploader").toString();
+        // The song's artists as YouTube Music credits them ("Metukan, Langa,
+        // Moozy"), else the channel: a song's channel can be its label's or
+        // a "Release - Topic".
+        QString uploader = m_mpv->property("metadata/by-key/artist").toString();
+        if (uploader.isEmpty())
+            uploader = m_mpv->property("metadata/by-key/uploader").toString().remove(QStringLiteral(" - Topic"));
         const int count = m_mpv->property("playlist-count").toInt();
         const int number = numberFor ? numberFor() : 0;
         const int pos = number > 0 ? number : m_mpv->property("playlist-pos").toInt() + 1;

@@ -1565,16 +1565,17 @@ MainWindow::MainWindow()
         m_mpv.setProperty("pause", true);
         toast("Sleep timer: paused");
     });
-    m_nowPlaying->onArtist = [this] {
+    m_nowPlaying->onArtist = [this](const QString &name) {
         // No mpv yet (the app just opened, the bar waiting where it left
         // off): the artist kept with that song.
         if (!m_mpv.connected()) {
-            goToArtist(QSettings().value("resume/artist").toString(), QSettings().value("resume/id").toString());
+            goToArtist(name.isEmpty() ? QSettings().value("resume/artist").toString() : name,
+                       QSettings().value("resume/id").toString());
             return;
         }
         if (openPlayingChannel())
             return;
-        const QString artist = playingSong().first;
+        const QString artist = name.isEmpty() ? playingSong().first : name;
         QString id = youtube::videoId(m_mpv.property("user-data/ghost/source").toString());
         if (id.isEmpty())
             id = idForTarget(m_mpv.property("path").toString());
@@ -5297,6 +5298,8 @@ std::pair<QString, QString> MainWindow::playingSong() const
     if (title.isEmpty())
         title = m_mpv.property("media-title").toString();
     auto [track, artist] = splitTitle(title);
+    if (artist.isEmpty())
+        artist = m_mpv.property("metadata/by-key/artist").toString();
     if (artist.isEmpty())
         artist = m_mpv.property("metadata/by-key/uploader").toString().remove(QStringLiteral(" - Topic"));
     // What a lyrics site does not have in its titles: "(Official Video)",
