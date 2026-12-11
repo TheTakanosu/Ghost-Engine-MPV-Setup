@@ -2466,33 +2466,13 @@ QWidget *MainWindow::buildTopBar()
     m_backButton = glyphButton(QChar(0xE76B), "Go back (Alt+Left)", "pill");
     m_forwardButton = glyphButton(QChar(0xE76C), "Go forward (Alt+Right)", "pill");
     connect(m_backButton, &QPushButton::clicked, this, [this] { goHistory(false); });
-    // Right-click: the places before, newest first, as a browser's Back
-    // (Batin, 2026-12-11); one picked goes back that many steps.
-    m_backButton->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(m_backButton, &QPushButton::customContextMenuRequested, this, [this](const QPoint &at) {
-        if (m_backPlaces.isEmpty())
-            return;
-        QMenu menu(this);
-        const int shown = qMin<int>(m_backPlaces.size(), 15);
-        for (int i = 0; i < shown; ++i) {
-            const Place &place = m_backPlaces[m_backPlaces.size() - 1 - i];
-            QString name = place.title.simplified();
-            if (name.isEmpty())
-                name = place.key.startsWith(QLatin1String("video:")) ? QStringLiteral("Video") : place.key;
-            name = QFontMetrics(menu.font()).elidedText(name, Qt::ElideRight, 380);
-            menu.addAction(name, this, [this, i] {
-                // The places passed over go to Forward behind this one, as
-                // in a browser: Forward then walks them back in order.
-                QVector<Place> passed;
-                for (int step = 0; step < i && m_backPlaces.size() > 1; ++step)
-                    passed << m_backPlaces.takeLast();
-                goHistory(false);
-                m_forwardPlaces << passed;
-                updateHistoryButtons();
-            });
-        }
-        menu.exec(m_backButton->mapToGlobal(at));
-    });
+    // Right-click: the places before (or after), newest first, as a
+    // browser's Back and Forward (Batin, 2026-12-11).
+    for (QPushButton *b : {m_backButton, m_forwardButton}) {
+        b->setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(b, &QPushButton::customContextMenuRequested, this,
+                [this, b](const QPoint &at) { historyMenu(b == m_forwardButton, b->mapToGlobal(at)); });
+    }
     connect(m_forwardButton, &QPushButton::clicked, this, [this] { goHistory(true); });
     m_backButton->setEnabled(false);
     m_forwardButton->setEnabled(false);
@@ -11271,6 +11251,7 @@ MainWindow::Place MainWindow::herePlace()
         const QString title = m_mpv.property("media-title").toString();
         p.key = QStringLiteral("video:") + path;
         p.title = m_mpv.property("media-title").toString();
+        p.coverId = id;
         p.go = [this, path, list, id, title] {
             if (!m_mpv.connected() || path.isEmpty())
                 return;
@@ -11898,6 +11879,16 @@ void MainWindow::importSpotify()
 
 void MainWindow::showMoreChannels(bool all)
 {
+    // The row clicked was the list's current one, the last: once the rows
+    // were laid out again the list scrolled to keep it in view, to the very
+    // bottom a moment after "Show more" (Batin, 2026-12-11). Not current, and
+    // the place in the list kept.
+    const int scrolled = m_ytChannels->verticalScrollBar()->value();
+    m_ytChannels->setCurrentItem(nullptr);
+    m_ytChannels->clearSelection();
+    QTimer::singleShot(0, this, [this, scrolled, all] {
+        m_ytChannels->verticalScrollBar()->setValue(all ? scrolled : 0);
+    });
     m_ytChannelsAll = all;
     const int count = m_ytChannels->count();
     if (count == 0 || m_ytChannels->item(count - 1)->data(kChannelNameRole).toString() != QLatin1String("__more__"))
@@ -11922,4 +11913,76 @@ void MainWindow::showMoreChannels(bool all)
         p.drawPolyline(QPolygonF{QPointF(8, y), QPointF(13, y + dy), QPointF(18, y)});
     }
     more->setIcon(QIcon(arrow));
+}
+
+QIcon MainWindow::placeIcon(const Place &place)
+{
+    // A video's own picture; the rest a glyph of what kind of page it was.
+    const qreal dpr = devicePixelRatioF();
+    if (!place.coverId.isEmpty()) {
+        const QPixmap cover = m_covers.get(place.coverId, ThumbnailCache::Size::Card);
+        if (!cover.isNull()) {
+            QPixmap box(QSize(18, 18) * dpr);
+            box.setDevicePixelRatio(dpr);
+            box.fill(Qt::transparent);
+            QPainter p(&box);
+            p.setRenderHint(QPainter::SmoothPixmapTransform);
+            QPainterPath round;
+            round.addRoundedRect(QRectF(0, 0, 18, 18), 4, 4);
+            p.setClipPath(round);
+            // The middle square of the 16:9 picture.
+            const qreal side = qMin(cover.width(), cover.height());
+            p.drawPixmap(QRectF(0, 0, 18, 18), cover,
+                         QRectF((cover.width() - side) / 2.0, (cover.height() - side) / 2.0, side, side));
+            return QIcon(box);
+        }
+    }
+    const QString k = place.key;
+    QChar glyph(0xE80F);   // home
+    if (k.startsWith(QLatin1String("video:"))) glyph = QChar(0xE714);
+    else if (k == QLatin1String("lyrics")) glyph = QChar(0xE8D6);
+    else if (k == QLatin1String("settings")) glyph = QChar(0xE713);
+    else if (k == QLatin1String("profile")) glyph = QChar(0xE77B);
+    else if (k.startsWith(QLatin1String("list:"))) glyph = QChar(0xE8FD);
+    else if (k.contains(QLatin1String("results:")) || k.contains(QLatin1String("grid:"))) glyph = QChar(0xE721);
+    else if (k.contains(QLatin1String("channel:")) || k.contains(QLatin1String("artist:"))) glyph = QChar(0xE77B);
+    else if (k.contains(QLatin1String("album:")) || k.contains(QLatin1String("ytlist:"))) glyph = QChar(0xE8FD);
+    QPixmap box(QSize(18, 18) * dpr);
+    box.setDevicePixelRatio(dpr);
+    box.fill(Qt::transparent);
+    QPainter p(&box);
+    QFont f(QStringLiteral("Segoe Fluent Icons"));
+    f.setPixelSize(13);
+    p.setFont(f);
+    p.setPen(theme::c().dim);
+    p.drawText(QRectF(0, 0, 18, 18), Qt::AlignCenter, QString(glyph));
+    return QIcon(box);
+}
+
+void MainWindow::historyMenu(bool forward, const QPoint &global)
+{
+    QVector<Place> &places = forward ? m_forwardPlaces : m_backPlaces;
+    if (places.isEmpty())
+        return;
+    QMenu menu(this);
+    const int shown = qMin<int>(places.size(), 15);
+    for (int i = 0; i < shown; ++i) {
+        const Place &place = places[places.size() - 1 - i];
+        QString name = place.title.simplified();
+        if (name.isEmpty())
+            name = place.key.startsWith(QLatin1String("video:")) ? QStringLiteral("Video") : place.key;
+        name = QFontMetrics(menu.font()).elidedText(name, Qt::ElideRight, 380);
+        menu.addAction(placeIcon(place), name, this, [this, i, forward] {
+            // The places passed over go to the other side behind this one,
+            // as in a browser: walking back from there meets them in order.
+            QVector<Place> &from = forward ? m_forwardPlaces : m_backPlaces;
+            QVector<Place> passed;
+            for (int step = 0; step < i && from.size() > 1; ++step)
+                passed << from.takeLast();
+            goHistory(forward);
+            (forward ? m_backPlaces : m_forwardPlaces) << passed;
+            updateHistoryButtons();
+        });
+    }
+    menu.exec(global);
 }

@@ -694,12 +694,15 @@ private:
     struct Place {
         QString key;
         QString title;          // its name in Back's right-click list
+        QString coverId;        // a video's, for its picture there
         bool youtube = false;   // the layout it was in
         std::function<void()> go;
     };
     Place herePlace();
     void noteVisit();
     void goHistory(bool forward);
+    void historyMenu(bool forward, const QPoint &global);
+    QIcon placeIcon(const Place &place);
     void updateHistoryButtons();
     QVector<Place> m_backPlaces;
     QVector<Place> m_forwardPlaces;

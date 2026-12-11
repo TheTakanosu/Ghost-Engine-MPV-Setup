@@ -1238,6 +1238,10 @@ VideoPage::VideoPage(QWidget *parent) : QWidget(parent)
     m_dislike->setText(QString(QChar(0xE8E0)));
     m_dislike->setCheckable(true);
     m_dislike->setToolTip("Not on your home again (only in this app)");
+    // One pill, as YouTube's: like on the left, dislike on the right with a
+    // line between (Batin, 2026-12-11). No count: nothing goes to YouTube.
+    m_like->setProperty("pill", "left");
+    m_dislike->setProperty("pill", "right");
     connect(m_like, &QPushButton::clicked, this, [this] { if (onRate) onRate(m_rating == 1 ? 0 : 1); });
     connect(m_dislike, &QPushButton::clicked, this, [this] { if (onRate) onRate(m_rating == -1 ? 0 : -1); });
     auto *buttons = new QHBoxLayout;
@@ -1248,8 +1252,11 @@ VideoPage::VideoPage(QWidget *parent) : QWidget(parent)
     buttons->addWidget(m_follow);
     buttons->addWidget(m_bell);
     buttons->addStretch(1);
-    buttons->addWidget(m_like);
-    buttons->addWidget(m_dislike);
+    auto *rate = new QHBoxLayout;
+    rate->setSpacing(0);
+    rate->addWidget(m_like);
+    rate->addWidget(m_dislike);
+    buttons->addLayout(rate);
     buttons->addWidget(m_save);
     buttons->addWidget(m_toAudio);
     buttons->addWidget(m_moreActions);
