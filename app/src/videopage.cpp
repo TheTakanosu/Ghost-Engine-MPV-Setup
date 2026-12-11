@@ -1047,7 +1047,10 @@ protected:
             if (at <= 0.5 || at >= length)
                 continue;
             const int x = handle / 2 + QStyle::sliderPositionFromValue(0, 100000, int(at / length * 100000), width() - handle);
-            p.fillRect(QRect(x - 1, y - 4, 3, 8), QColor(0, 0, 0, 200));
+            // Cut out, not painted: the bar's own see-through background,
+            // and the picture under it, shows in the gap (Batin, 2026-12-11).
+            p.setCompositionMode(QPainter::CompositionMode_Clear);
+            p.fillRect(QRect(x - 1, y - 4, 3, 8), Qt::transparent);
         }
     }
 

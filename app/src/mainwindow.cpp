@@ -70,6 +70,7 @@
 #include <cmath>
 #include <memory>
 #include <QPainterPath>
+#include <QProxyStyle>
 #include <QTextEdit>
 #include <QPlainTextEdit>
 #include <QAbstractSpinBox>
@@ -8358,7 +8359,12 @@ void MainWindow::play(const QString &path, bool shuffle, int startAt, const QVec
                      QStringLiteral("--audio-fallback-to-null=yes"),
                      // Windows' media box is the app's (MediaControls): mpv's
                      // own was a second one, named "Unknown app".
-                     QStringLiteral("--media-controls=no")};
+                     QStringLiteral("--media-controls=no"),
+                     // A video YouTube gives only as HLS (a playlist of
+                     // segments): a segment whose connection broke was not
+                     // asked for again and the picture froze there (Batin,
+                     // 2026-12-11, "Failed to open segment 167"). Five tries.
+                     QStringLiteral("--demuxer-lavf-o-append=seg_max_retry=5")};
     if (!QSettings().value("player/window", false).toBool())
         args << QStringLiteral("--script-opts-append=ghost-window=no");
     // The sound output picked in Settings, when it is plugged in.
@@ -8635,14 +8641,21 @@ void MainWindow::placeSurface()
     // A pinned mini player stays while the app is minimised.
     const bool minimized = isMinimized();
     const bool video = videoShowing() && (!minimized || m_videoPage->miniPinned());
-    const bool onPage = video && !minimized && m_pages->currentWidget() == m_videoPage;
+    // Another tab's page, its cover waiting for Play, while a video plays:
+    // the one playing goes to the corner, as on any other page. It vanished
+    // instead (Batin, 2026-12-11: "a new tab and the mini video is gone").
+    const bool previewing = video && m_videoPage->coverShown() && m_mpv.connected() &&
+                            !m_mpv.property("path").toString().isEmpty() &&
+                            !m_mpv.property("user-data/ghost/audio").toBool() &&
+                            m_mpv.property("playlist-count").toInt() > 0;
+    const bool onPage = video && !minimized && m_pages->currentWidget() == m_videoPage && !previewing;
     // "Mini video" plays where the now playing view's cover is, while the
     // view is open; else in the corner, as any video.
     const bool inPanel = video && !onPage && !minimized && panelVideo() && m_panel->isVisible();
     // Leaving the video's page for another page: the picture goes away and
     // the sound goes on, unless the corner player was asked for (its button
     // on the page, or Settings > Player).
-    if (video && !onPage && !inPanel && m_surfaceOnPage && !m_miniAsked &&
+    if (video && !onPage && !inPanel && !previewing && m_surfaceOnPage && !m_miniAsked &&
         !QSettings().value("video/miniOnLeave", false).toBool())
         m_pictureAway = true;
     // Listening only: no picture to show, on the page or in the corner.
@@ -8653,8 +8666,8 @@ void MainWindow::placeSurface()
     // does not, so the picture does not blink from one to the next.
     const bool empty = m_mpv.connected() && m_mpv.property("playlist-count").toInt() == 0;
     const bool listen = (m_videoPage->listenOnly() && !m_mpv.property("user-data/ghost/audio").toBool()) ||
-                        m_videoPage->coverShown() || empty;
-    const bool mini = video && !onPage && !inPanel && !m_miniClosed && !m_pictureAway && !listen;
+                        (m_videoPage->coverShown() && !previewing) || empty;
+    const bool mini = video && !onPage && !inPanel && !m_miniClosed && (!m_pictureAway || previewing) && !listen;
     QWidget *miniWindow = m_videoPage->miniWindow();
     if ((m_surfaceDrag || m_surfaceHeld) && (onPage || inPanel)) {
         // Put away until the edge is let go; the thumbnail stands in.
@@ -11915,25 +11928,43 @@ void MainWindow::showMoreChannels(bool all)
     more->setIcon(QIcon(arrow));
 }
 
+namespace {
+// Room for a 16:9 picture beside each place in Back's list: a menu's icons
+// are square at the style's small size, and a square cut of a thumbnail
+// showed half of each face (Batin, 2026-12-11).
+class WideMenuIcons : public QProxyStyle {
+public:
+    using QProxyStyle::QProxyStyle;
+    int pixelMetric(PixelMetric metric, const QStyleOption *option, const QWidget *widget) const override
+    {
+        if (metric == PM_SmallIconSize)
+            return 32;
+        return QProxyStyle::pixelMetric(metric, option, widget);
+    }
+};
+} // namespace
+
 QIcon MainWindow::placeIcon(const Place &place)
 {
-    // A video's own picture; the rest a glyph of what kind of page it was.
+    // A video's own picture, whole; the rest a glyph of its kind of page,
+    // in the same 32x18 room so the names line up.
     const qreal dpr = devicePixelRatioF();
+    QPixmap box(QSize(32, 18) * dpr);
+    box.setDevicePixelRatio(dpr);
+    box.fill(Qt::transparent);
+    QPainter p(&box);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
     if (!place.coverId.isEmpty()) {
         const QPixmap cover = m_covers.get(place.coverId, ThumbnailCache::Size::Card);
         if (!cover.isNull()) {
-            QPixmap box(QSize(18, 18) * dpr);
-            box.setDevicePixelRatio(dpr);
-            box.fill(Qt::transparent);
-            QPainter p(&box);
-            p.setRenderHint(QPainter::SmoothPixmapTransform);
             QPainterPath round;
-            round.addRoundedRect(QRectF(0, 0, 18, 18), 4, 4);
+            round.addRoundedRect(QRectF(0, 0, 32, 18), 3, 3);
             p.setClipPath(round);
-            // The middle square of the 16:9 picture.
-            const qreal side = qMin(cover.width(), cover.height());
-            p.drawPixmap(QRectF(0, 0, 18, 18), cover,
-                         QRectF((cover.width() - side) / 2.0, (cover.height() - side) / 2.0, side, side));
+            // Its middle at 16:9 (a 4:3 thumbnail has bars above and below).
+            const qreal h = qMin<qreal>(cover.height(), cover.width() * 9.0 / 16.0);
+            p.drawPixmap(QRectF(0, 0, 32, 18), cover, QRectF(0, (cover.height() - h) / 2.0, cover.width(), h));
+            p.end();
             return QIcon(box);
         }
     }
@@ -11947,15 +11978,12 @@ QIcon MainWindow::placeIcon(const Place &place)
     else if (k.contains(QLatin1String("results:")) || k.contains(QLatin1String("grid:"))) glyph = QChar(0xE721);
     else if (k.contains(QLatin1String("channel:")) || k.contains(QLatin1String("artist:"))) glyph = QChar(0xE77B);
     else if (k.contains(QLatin1String("album:")) || k.contains(QLatin1String("ytlist:"))) glyph = QChar(0xE8FD);
-    QPixmap box(QSize(18, 18) * dpr);
-    box.setDevicePixelRatio(dpr);
-    box.fill(Qt::transparent);
-    QPainter p(&box);
     QFont f(QStringLiteral("Segoe Fluent Icons"));
     f.setPixelSize(13);
     p.setFont(f);
     p.setPen(theme::c().dim);
-    p.drawText(QRectF(0, 0, 18, 18), Qt::AlignCenter, QString(glyph));
+    p.drawText(QRectF(0, 0, 32, 18), Qt::AlignCenter, QString(glyph));
+    p.end();
     return QIcon(box);
 }
 
@@ -11964,7 +11992,9 @@ void MainWindow::historyMenu(bool forward, const QPoint &global)
     QVector<Place> &places = forward ? m_forwardPlaces : m_backPlaces;
     if (places.isEmpty())
         return;
+    WideMenuIcons wide;   // before the menu: it outlives it
     QMenu menu(this);
+    menu.setStyle(&wide);
     const int shown = qMin<int>(places.size(), 15);
     for (int i = 0; i < shown; ++i) {
         const Place &place = places[places.size() - 1 - i];
