@@ -2069,7 +2069,7 @@ void SearchPage::fillArtistLiked()
     m_artistLikedSection->setVisible(count > 0);
 }
 
-void SearchPage::openArtistNamed(const QString &name)
+void SearchPage::openArtistNamed(const QString &name, const QString &videoId)
 {
     if (name.trimmed().isEmpty())
         return;
@@ -2086,7 +2086,7 @@ void SearchPage::openArtistNamed(const QString &name)
     m_views->setCurrentWidget(m_artistView);
     fitArtistTitle();
     const int serial = m_serial;
-    m_client.findArtist(name.trimmed(), [this, serial, name](const QString &id) {
+    m_client.findArtistOfSong(name.trimmed(), videoId, [this, serial, name](const QString &id) {
         if (serial != m_serial)
             return;
         if (id.isEmpty()) {

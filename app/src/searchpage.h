@@ -115,7 +115,7 @@ public:
     // An artist's page (Spotify's): its picture, its most played songs, its
     // albums and singles, and its radio. By id, or by a name looked up.
     void openArtist(const QString &id, const QString &name);
-    void openArtistNamed(const QString &name);
+    void openArtistNamed(const QString &name, const QString &videoId = {});
     // An album, laid out as a playlist is: played in order, saved to the library.
     void openAlbum(const QString &id, const QString &title, const QString &cover = QString());
     // An artist's or album's Back when it was not opened from the results:

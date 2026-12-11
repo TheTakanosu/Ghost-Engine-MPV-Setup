@@ -1222,7 +1222,7 @@ MainWindow::MainWindow()
                 title = m_queueTitles.value(e.value("filename").toString());
             const QString artist = splitTitle(title).second;
             if (!artist.isEmpty())
-                goToArtist(artist);
+                goToArtist(artist, idForTarget(e.value("filename").toString()));
         }
     };
     m_panel->onSwitchVideo = [this] { setSongVideo(!(songVideo() && !panelVideo())); };
@@ -1238,7 +1238,10 @@ MainWindow::MainWindow()
         if (openPlayingChannel())
             return;
         const QString artist = playingSong().first;
-        goToArtist(artist.isEmpty() ? m_mpv.property("metadata/by-key/uploader").toString() : artist);
+        QString id = youtube::videoId(m_mpv.property("user-data/ghost/source").toString());
+        if (id.isEmpty())
+            id = idForTarget(m_mpv.property("path").toString());
+        goToArtist(artist.isEmpty() ? m_mpv.property("metadata/by-key/uploader").toString() : artist, id);
     };
     m_panel->onAbout = [this] {
         const QString source = m_mpv.property("user-data/ghost/source").toString();
@@ -1566,13 +1569,16 @@ MainWindow::MainWindow()
         // No mpv yet (the app just opened, the bar waiting where it left
         // off): the artist kept with that song.
         if (!m_mpv.connected()) {
-            goToArtist(QSettings().value("resume/artist").toString());
+            goToArtist(QSettings().value("resume/artist").toString(), QSettings().value("resume/id").toString());
             return;
         }
         if (openPlayingChannel())
             return;
         const QString artist = playingSong().first;
-        goToArtist(artist.isEmpty() ? m_mpv.property("metadata/by-key/uploader").toString() : artist);
+        QString id = youtube::videoId(m_mpv.property("user-data/ghost/source").toString());
+        if (id.isEmpty())
+            id = idForTarget(m_mpv.property("path").toString());
+        goToArtist(artist.isEmpty() ? m_mpv.property("metadata/by-key/uploader").toString() : artist, id);
     };
     m_searchPage->onBack = [this] { goHistory(false); };
     m_nowPlaying->onLikeMenu = [this](const QPoint &global) {
@@ -4808,7 +4814,7 @@ void MainWindow::showRadioList(const QString &path, int at)
                                 songs, at, QStringLiteral("Ghost Engine Radio #%1").arg(n));
 }
 
-void MainWindow::goToArtist(const QString &artists)
+void MainWindow::goToArtist(const QString &artists, const QString &videoId)
 {
     // "A & B", "A, B & C", "A x B", "A feat. B": the first one's page.
     static const QRegularExpression between(QStringLiteral(R"(\s*(?:,|&| x | X |\bfeat\.?|\bft\.?|\bwith\b)\s*)"));
@@ -4820,7 +4826,9 @@ void MainWindow::goToArtist(const QString &artists)
         m_beforeSearch = now == m_videoPage || now == m_lyricsView ? m_pages->widget(0) : now;
     }
     m_pages->setCurrentWidget(m_searchPage);
-    m_searchPage->openArtistNamed(name);
+    // The song's video tells which of the artists of that name it is
+    // (findArtistOfSong checks the name, so "Moozy, Manzy" still opens Moozy).
+    m_searchPage->openArtistNamed(name, videoId);
 }
 
 void MainWindow::chooseCover(int index)

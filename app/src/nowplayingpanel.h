@@ -47,7 +47,10 @@ signals:
 
 private:
     void post(const QString &endpoint, const QJsonObject &body, std::function<void(const QJsonObject &)> done);
+    void searchFor(const QString &key, const QString &name, const QString &channelId);
     void fetchPage(const QString &key, const QString &browseId);
+    void readPage(const QString &key, const QJsonObject &answer);
+    static QString pageTitle(const QJsonObject &answer);
 
     QNetworkAccessManager m_net;
     QHash<QString, ArtistInfo> m_known;

@@ -98,7 +98,7 @@ private:
     void showProfileSong();
     void showRadioList(const QString &path, int at = -1);   // at: the row playing; -1 asks mpv
     // The artist's page on the search page; of several ("A & B"), the first.
-    void goToArtist(const QString &artists);
+    void goToArtist(const QString &artists, const QString &videoId = {});
 
     // Recommended songs under a song list (Spotify's): from the radio of
     // its last songs, those not in it yet; + adds one, Refresh shows others.

@@ -86,6 +86,25 @@ void ArtistLookup::fetch(const QString &name, const QString &channelId)
         fetchPage(key, channelId);
         return;
     }
+    if (channelId.isEmpty()) {
+        searchFor(key, name, channelId);
+        return;
+    }
+    // The song's own channel first: when its page is an artist of that name
+    // ("Moozy - Topic" opens Moozy's), that is the one playing. The search
+    // below took the biggest Moozy, a stranger (Batin, 2026-12-11). A
+    // label's channel (Jako on LNCmusic) has another name: then the search.
+    post("browse", {{"browseId", channelId}}, [this, key, name, channelId](const QJsonObject &answer) {
+        if (keyFor(pageTitle(answer)) == keyFor(name)) {
+            readPage(key, answer);
+            return;
+        }
+        searchFor(key, name, channelId);
+    });
+}
+
+void ArtistLookup::searchFor(const QString &key, const QString &name, const QString &channelId)
+{
     // A search for the name puts the artist's card on top when there is one.
     post("search", {{"query", name}}, [this, key, name, channelId](const QJsonObject &answer) {
         const QJsonObject card = findKey(answer, "musicCardShelfRenderer");
@@ -133,7 +152,26 @@ void ArtistLookup::fetchPage(const QString &key, const QString &browseId)
         emit ready(key);
         return;
     }
-    post("browse", {{"browseId", browseId}}, [this, key](const QJsonObject &answer) {
+    post("browse", {{"browseId", browseId}}, [this, key](const QJsonObject &answer) { readPage(key, answer); });
+}
+
+// An artist page's header: the immersive one (a wide photo), or on a small
+// artist's page sometimes the visual one.
+static QJsonObject pageHeader(const QJsonObject &answer)
+{
+    const QJsonObject header = answer.value("header").toObject();
+    const QJsonObject immersive = header.value("musicImmersiveHeaderRenderer").toObject();
+    return immersive.isEmpty() ? header.value("musicVisualHeaderRenderer").toObject() : immersive;
+}
+
+QString ArtistLookup::pageTitle(const QJsonObject &answer)
+{
+    return runsText(pageHeader(answer).value("title"));
+}
+
+void ArtistLookup::readPage(const QString &key, const QJsonObject &answer)
+{
+    {
         const QJsonObject header = answer.value("header").toObject();
         // An artist's page has the immersive header (a wide photo); a small
         // artist's sometimes the visual one.
@@ -193,7 +231,7 @@ void ArtistLookup::fetchPage(const QString &key, const QString &browseId)
                 emit ready(key);
             }
         });
-    });
+    }
 }
 
 // -- pieces of the panel ---------------------------------------------------------

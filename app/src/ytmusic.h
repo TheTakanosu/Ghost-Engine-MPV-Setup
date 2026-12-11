@@ -140,6 +140,11 @@ public:
     // first artist YouTube Music finds for it), empty when none.
     void artist(const QString &id, std::function<void(ArtistPage)> done);
     void findArtist(const QString &name, std::function<void(QString id)> done);
+    // The same for a song's artist: the artist YouTube Music credits on that
+    // video ("Moozy - Topic" is Moozy's, not the biggest Moozy), else the
+    // video's channel when its page has that name, else the search.
+    void findArtistOfSong(const QString &name, const QString &videoId, std::function<void(QString id)> done);
+    void findArtistOnChannel(const QString &name, const QString &channelId, std::function<void(QString id)> done);
 
     // YouTube's own search (www.youtube.com, every video, not only music),
     // videos only, a page of ~20. `next` continues where the last page ended;

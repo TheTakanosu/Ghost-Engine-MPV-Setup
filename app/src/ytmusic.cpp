@@ -918,6 +918,59 @@ void Client::artist(const QString &id, std::function<void(ArtistPage)> done)
     });
 }
 
+void Client::findArtistOfSong(const QString &name, const QString &videoId, std::function<void(QString)> done)
+{
+    if (videoId.isEmpty()) {
+        findArtist(name, done);
+        return;
+    }
+    // The name alone can be someone else's: the search took the biggest
+    // Moozy, a stranger, for "Göğsünde İzlerim Var" (Batin, 2026-12-11).
+    // YouTube Music's own line under the song names its artists with their
+    // pages ("Moozy • Göğsünde İzlerim Var • 2026"), or the channel that put
+    // it up (a label's: "LNCmusic • 3.7M views").
+    post("next", {{"videoId", videoId}}, [this, name, done](const QJsonObject &answer) {
+        const auto plain = [](const QString &s) { return s.trimmed().toLower(); };
+        QString channel;
+        const QJsonObject song = first(answer, "playlistPanelVideoRenderer");
+        for (const QJsonValue &v : song.value("longBylineText").toObject().value("runs").toArray()) {
+            const QJsonObject run = v.toObject();
+            const QJsonObject to = run.value("navigationEndpoint").toObject().value("browseEndpoint").toObject();
+            const QString id = to.value("browseId").toString();
+            if (!id.startsWith(QLatin1String("UC")))
+                continue;
+            const QString type = to.value("browseEndpointContextSupportedConfigs").toObject()
+                                     .value("browseEndpointContextMusicConfig").toObject().value("pageType").toString();
+            if (type == QLatin1String("MUSIC_PAGE_TYPE_ARTIST") && plain(run.value("text").toString()) == plain(name)) {
+                done(id);
+                return;
+            }
+            if (channel.isEmpty())
+                channel = id;
+        }
+        findArtistOnChannel(name, channel, done);
+    });
+}
+
+void Client::findArtistOnChannel(const QString &name, const QString &channelId, std::function<void(QString)> done)
+{
+    if (channelId.isEmpty()) {
+        findArtist(name, done);
+        return;
+    }
+    // A channel whose page is an artist of that name ("Moozy - Topic" opens
+    // Moozy's) is the one; a label's has another name: then the search.
+    post("browse", {{"browseId", channelId}}, [this, name, channelId, done](const QJsonObject &answer) {
+        QJsonObject header = first(answer, "musicImmersiveHeaderRenderer");
+        if (header.isEmpty())
+            header = first(answer, "musicVisualHeaderRenderer");
+        if (runs(header.value("title")).trimmed().compare(name.trimmed(), Qt::CaseInsensitive) == 0)
+            done(channelId);
+        else
+            findArtist(name, done);
+    });
+}
+
 void Client::findArtist(const QString &name, std::function<void(QString)> done)
 {
     post("search", {{"query", name}, {"params", filterFor(Kind::Artist)}}, [name, done](const QJsonObject &answer) {
