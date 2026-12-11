@@ -115,6 +115,7 @@ public:
     // An artist's page (Spotify's): its picture, its most played songs, its
     // albums and singles, and its radio. By id, or by a name looked up.
     void openArtist(const QString &id, const QString &name);
+    QString viewTitle() const { return m_viewTitle; }
     void openArtistNamed(const QString &name, const QString &videoId = {});
     // An album, laid out as a playlist is: played in order, saved to the library.
     void openAlbum(const QString &id, const QString &title, const QString &cover = QString());
@@ -278,7 +279,8 @@ private:
     QVector<ytmusic::Item> m_artists, m_albums;
     bool m_listFromLink = false;
 
-    void noteView(const QString &key, std::function<void()> go);
+    void noteView(const QString &key, std::function<void()> go, const QString &title = {});
+    QString m_viewTitle;
     void showChannelHeader(bool shown);
     class ChannelHeader *m_channelHeader = nullptr;
     QString m_viewKey;

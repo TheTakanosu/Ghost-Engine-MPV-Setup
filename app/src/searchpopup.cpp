@@ -36,10 +36,14 @@ QString recentKey()
 QStringList recent()
 {
     // Kept before a case was one: the newest of each spelling only.
+    // One line each: a paste of several lines was kept as it came, a row
+    // taller than its place with its x out of reach (Batin, 2026-12-11).
     QStringList out;
-    for (const QString &q : QSettings().value(recentKey()).toStringList())
-        if (!out.contains(q, Qt::CaseInsensitive))
+    for (const QString &raw : QSettings().value(recentKey()).toStringList()) {
+        const QString q = raw.simplified();
+        if (!q.isEmpty() && !out.contains(q, Qt::CaseInsensitive))
             out << q;
+    }
     return out;
 }
 
@@ -135,7 +139,7 @@ SearchPopup::SearchPopup(QWidget *owner)
 
 void SearchPopup::remember(const QString &query)
 {
-    const QString q = query.trimmed();
+    const QString q = query.simplified();
     if (q.isEmpty())
         return;
     QStringList list = recent();
@@ -156,7 +160,7 @@ void SearchPopup::forget(const QString &query)
     if (query.isEmpty())
         list.clear();
     else
-        list.removeAll(query);
+        list.removeIf([&query](const QString &old) { return old.compare(query.simplified(), Qt::CaseInsensitive) == 0; });
     QSettings().setValue(recentKey(), list);
 }
 
@@ -241,7 +245,7 @@ void SearchPopup::refresh()
 
 void SearchPopup::run(const QString &text)
 {
-    const QString q = text.trimmed();
+    const QString q = text.simplified();
     hide();
     if (q.isEmpty())
         return;

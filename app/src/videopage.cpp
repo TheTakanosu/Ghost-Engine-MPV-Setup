@@ -1024,6 +1024,38 @@ void NativeSurface::clip()
     SetWindowRgn(static_cast<HWND>(m_hwnd), shape, TRUE);
 }
 
+// The gaps between a video's chapters, drawn over the seek line.
+class ChapterMarks : public QWidget {
+public:
+    ChapterMarks(VideoPage *page, QSlider *seek) : QWidget(seek), m_page(page), m_seek(seek)
+    {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setGeometry(seek->rect());
+        show();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        const double length = m_page->duration();
+        if (length <= 0)
+            return;
+        QPainter p(this);
+        const int handle = 12;
+        const int y = height() / 2;
+        for (const auto &[at, title] : m_page->chapters()) {
+            if (at <= 0.5 || at >= length)
+                continue;
+            const int x = handle / 2 + QStyle::sliderPositionFromValue(0, 100000, int(at / length * 100000), width() - handle);
+            p.fillRect(QRect(x - 1, y - 4, 3, 8), QColor(0, 0, 0, 200));
+        }
+    }
+
+private:
+    VideoPage *m_page;
+    QSlider *m_seek;
+};
+
 VideoPage::VideoPage(QWidget *parent) : QWidget(parent)
 {
     // The player area: the picture's place, centred at the video's shape so
@@ -1479,6 +1511,8 @@ QWidget *VideoPage::buildControls()
     auto *previous = iconButton(icons::Icon::Previous, 32, "Previous video");
     m_play = iconButton(icons::Icon::Pause, 36, "Play / pause (Space)");
     auto *next = iconButton(icons::Icon::Next, 32, "Next video");
+    m_previousButton = previous;
+    m_nextButton = next;
     auto *back10 = iconButton(icons::Icon::Back10, 32, "Back (Left); the step is in Settings > Playback");
     auto *fwd10 = iconButton(icons::Icon::Forward10, 32, "Forward (Right); the step is in Settings > Playback");
     connect(previous, &QAbstractButton::clicked, this, [this] { if (onPrevious) onPrevious(); });
@@ -1506,6 +1540,8 @@ QWidget *VideoPage::buildControls()
     m_seek->setMouseTracking(true);
     m_seek->installEventFilter(this);
     m_seekPreview = new SeekPreview;
+    // The chapters' gaps over the seek line, as YouTube's; clicks go through.
+    m_chapterMarks = new ChapterMarks(this, m_seek);
     connect(m_seek, &QSlider::sliderPressed, this, [this] {
         m_dragging = true;
         m_scrubClock.invalidate();
@@ -1542,6 +1578,23 @@ QWidget *VideoPage::buildControls()
     m_time->setToolTip(QStringLiteral("Show the time left"));
     m_time->installEventFilter(this);
     m_showLeft = QSettings().value("video/timeLeft", false).toBool();
+    // The chapter playing, as YouTube's "· Title ›": a click opens the
+    // description at its chapter list.
+    m_chapter = new QPushButton;
+    m_chapter->setObjectName("videoChapter");
+    m_chapter->setCursor(Qt::PointingHandCursor);
+    m_chapter->setFlat(true);
+    m_chapter->setToolTip(QStringLiteral("Show the chapters"));
+    m_chapter->setStyleSheet(QStringLiteral("QPushButton { color: #e8e8e8; background: transparent; border: none; padding: 0 6px; }"
+                                            "QPushButton:hover { color: #ffffff; }"));
+    m_chapter->hide();
+    connect(m_chapter, &QPushButton::clicked, this, [this] {
+        setExpanded(true);
+        QTimer::singleShot(0, this, [this] {
+            if (auto *area = findChild<QScrollArea *>())
+                area->ensureWidgetVisible(m_card, 0, 40);
+        });
+    });
     // A stream on air (Batın, 2026-11-09): a red "LIVE" at its edge; paused
     // or wound back, "Go live" takes it to what is on air now.
     m_live = new QPushButton;
@@ -1657,6 +1710,7 @@ QWidget *VideoPage::buildControls()
     row->addWidget(m_volume);
     row->addSpacing(12);
     row->addWidget(m_time);
+    row->addWidget(m_chapter);
     row->addSpacing(8);
     row->addWidget(m_live);
     row->addStretch();
@@ -1942,11 +1996,62 @@ void VideoPage::setDescription(const QString &text, const QString &meta, const Q
     m_metaFull = fullMeta.isEmpty() ? meta : fullMeta;
     m_meta->setText(meta);
     m_meta->setVisible(!meta.isEmpty());
-    m_description->setHtml(linkify(text.trimmed()));
-    m_description->setVisible(!text.trimmed().isEmpty());
-    m_hasDescription = !text.trimmed().isEmpty() || !meta.isEmpty();
+    m_descriptionText = text.trimmed();
+    showDescription();
+    m_hasDescription = !text.trimmed().isEmpty() || !meta.isEmpty() || !m_chapters.isEmpty();
     m_card->setVisible(m_hasDescription);
     setExpanded(false);
+}
+
+void VideoPage::showDescription()
+{
+    QString html = linkify(m_descriptionText);
+    // YouTube's "Chapters" under the text: each a time that jumps there.
+    // Not when the description lists them itself (most do: the chapters
+    // come from it), which showed them twice.
+    bool listed = m_chapters.size() > 1;
+    for (int i = 1; listed && i < m_chapters.size(); ++i)
+        listed = m_descriptionText.contains(clock(m_chapters[i].first));
+    if (!m_chapters.isEmpty() && !listed) {
+        if (!html.isEmpty())
+            html += QStringLiteral("<br><br>");
+        html += QStringLiteral("<b>Chapters</b><br>");
+        for (const auto &[at, title] : m_chapters)
+            html += QStringLiteral("<a href=\"seek:%1\">%2</a>&nbsp;&nbsp;%3<br>")
+                        .arg(at).arg(clock(at), title.toHtmlEscaped());
+    }
+    m_description->setHtml(html);
+    m_description->setVisible(!html.isEmpty());
+}
+
+int VideoPage::chapterAt(double seconds) const
+{
+    int found = -1;
+    for (int i = 0; i < m_chapters.size(); ++i)
+        if (m_chapters[i].first <= seconds + 0.25)
+            found = i;
+    return found;
+}
+
+void VideoPage::setChapters(const QVariantList &chapters)
+{
+    QVector<QPair<double, QString>> list;
+    for (const QVariant &v : chapters) {
+        const QVariantMap c = v.toMap();
+        list.append({c.value("time").toDouble(), c.value("title").toString().trimmed()});
+    }
+    if (list == m_chapters)
+        return;
+    m_chapters = list;
+    m_chapter->setVisible(false);
+    m_chapterMarks->update();
+    showDescription();
+    if (!m_chapters.isEmpty()) {
+        m_hasDescription = true;
+        m_card->setVisible(true);
+    }
+    setExpanded(m_expanded);
+    setTimes(m_positionNow, m_duration);
 }
 
 void VideoPage::setExpanded(bool expanded)
@@ -1986,13 +2091,40 @@ void VideoPage::setLive(bool live, bool behind)
                               .arg(behind ? QStringLiteral("#b0b0b0") : QStringLiteral("#ff4d4d")));
 }
 
+void VideoPage::setListPlace(int position, int count)
+{
+    // Previous/next belong to a list of videos (a playlist, a channel's
+    // videos played in order): a single video has none, and long videos
+    // made them read oddly (Batin, 2026-12-11). Up next and autoplay stay.
+    const bool list = count > 1;
+    m_previousButton->setVisible(list && position > 0);
+    m_nextButton->setVisible(list && position < count - 1);
+}
+
 void VideoPage::setTimes(double position, double duration)
 {
+    // The same video reopened (a quality or dub change, a retry): its
+    // length and place are known, so the bar stays there instead of
+    // going to --:-- and 0 while it loads (Batin, 2026-12-11).
+    if ((position < 0 || duration <= 0) && m_timesLink == m_link && m_duration > 0)
+        return;
+    if (position >= 0 && duration > 0)
+        m_timesLink = m_link;
+    if (m_chapterMarks && !qFuzzyCompare(duration + 1, m_duration + 1))
+        m_chapterMarks->update();
     m_duration = duration;
     m_positionNow = position;
     // On air the end keeps moving: only how long it has been watched. The
     // bar still shows where it is in the hour or so that can be wound back,
     // its right end being what is on air now.
+    if (m_chapter) {
+        const int c = m_isLive ? -1 : chapterAt(position);
+        const QString title = c >= 0 ? m_chapters[c].second : QString();
+        if (!title.isEmpty())
+            m_chapter->setText(QStringLiteral("\u00B7  ") + QFontMetrics(m_chapter->font()).elidedText(title, Qt::ElideRight, 240) +
+                               QStringLiteral("  \u203A"));
+        m_chapter->setVisible(!title.isEmpty());
+    }
     if (m_isLive)
         m_time->setText(clock(position));
     else if (m_showLeft && duration > 0 && position >= 0)
@@ -2186,7 +2318,10 @@ void VideoPage::showSeekTip(int value)
     // Over the handle, in the room the bar leaves above the seek line.
     if (m_duration <= 0)
         return;
-    m_seekTip->setText(clock(m_duration * value / kSeekSteps));
+    const double when = m_duration * value / kSeekSteps;
+    const int c = chapterAt(when);
+    m_seekTip->setText(c >= 0 && !m_chapters[c].second.isEmpty() ? m_chapters[c].second + QStringLiteral("  \u00B7  ") + clock(when)
+                                                                 : clock(when));
     m_seekTip->adjustSize();
     const int handle = 12;
     const int at = m_seek->x() + handle / 2 +
@@ -2311,6 +2446,8 @@ void VideoPage::setChannel(const QString &channelId, bool following)
 
 bool VideoPage::eventFilter(QObject *watched, QEvent *event)
 {
+    if (watched == m_seek && event->type() == QEvent::Resize && m_chapterMarks)
+        m_chapterMarks->setGeometry(m_seek->rect());
     if (watched == m_time && event->type() == QEvent::MouseButtonRelease &&
         static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton) {
         m_showLeft = !m_showLeft;

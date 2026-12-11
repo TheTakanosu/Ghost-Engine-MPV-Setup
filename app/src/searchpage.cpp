@@ -1207,7 +1207,7 @@ void SearchPage::showChannel(const QString &channelId, const QString &name)
     QTimer::singleShot(0, this, &SearchPage::fitHomeGrid);
     if (onChannelShown)
         onChannelShown(channelId, name);
-    noteView(QStringLiteral("channel:") + channelId, [this, channelId, name] { showChannel(channelId, name); });
+    noteView(QStringLiteral("channel:") + channelId, [this, channelId, name] { showChannel(channelId, name); }, name);
 }
 
 bool SearchPage::refreshHome()
@@ -1644,7 +1644,7 @@ void SearchPage::openPlaylist(const QString &id, const QString &title)
     m_saveButton->setText("Save to library");
     m_saveButton->setEnabled(false);
     m_views->setCurrentIndex(1);
-    noteView(QStringLiteral("ytlist:") + id, [this, id, title] { openPlaylist(id, title); });
+    noteView(QStringLiteral("ytlist:") + id, [this, id, title] { openPlaylist(id, title); }, title);
     const int serial = m_serial;
     m_client.playlist(id, [this, serial, title](ytmusic::PlaylistPage page) {
         if (serial != m_serial || page.id != m_list.id)
@@ -1794,9 +1794,20 @@ void SearchPage::refreshCovers(const QString &)
         m_listHeader->update();
 }
 
-void SearchPage::noteView(const QString &key, std::function<void()> go)
+void SearchPage::noteView(const QString &key, std::function<void()> go, const QString &title)
 {
     m_viewKey = key;
+    // What Back's list calls this view.
+    if (!title.isEmpty())
+        m_viewTitle = title;
+    else if (key.startsWith(QLatin1String("results:")) || key.startsWith(QLatin1String("grid:")))
+        m_viewTitle = QStringLiteral("Search: ") + key.section(QLatin1Char(':'), 1);
+    else if (key == QLatin1String("ythome"))
+        m_viewTitle = QStringLiteral("YouTube Home");
+    else if (key.startsWith(QLatin1String("videos:")))
+        m_viewTitle = key.section(QLatin1Char(':'), 1);
+    else
+        m_viewTitle = key;
     m_viewGo = std::move(go);
     if (onViewChanged)
         onViewChanged();
@@ -2135,7 +2146,7 @@ void SearchPage::openArtist(const QString &id, const QString &name)
     m_views->setCurrentWidget(m_artistView);
     fitArtistTitle();
     m_artistHeader->setName(name);
-    noteView(QStringLiteral("artist:") + id, [this, id, name] { openArtist(id, name); });
+    noteView(QStringLiteral("artist:") + id, [this, id, name] { openArtist(id, name); }, name);
     m_client.artist(id, [this, serial](ytmusic::ArtistPage page) {
         if (serial != m_serial)
             return;
@@ -2175,7 +2186,7 @@ void SearchPage::openAlbum(const QString &id, const QString &title, const QStrin
     m_saveButton->setText("Save to library");
     m_saveButton->setEnabled(false);
     m_views->setCurrentIndex(1);
-    noteView(QStringLiteral("album:") + id, [this, id, title, cover] { openAlbum(id, title, cover); });
+    noteView(QStringLiteral("album:") + id, [this, id, title, cover] { openAlbum(id, title, cover); }, title);
     const int serial = m_serial;
     m_client.album(id, [this, serial, title](ytmusic::PlaylistPage page) {
         if (serial != m_serial || page.id != m_list.id)

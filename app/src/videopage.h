@@ -131,6 +131,14 @@ public:
     // A stream on air: "LIVE" in red at its edge, "Go live" once behind.
     void setLive(bool live, bool behind);
     void setPaused(bool paused);
+    // Where the playing video is in its list: previous/next only in a list.
+    void setListPlace(int position, int count);
+    // The video's chapters (mpv's chapter-list: time and title each), as
+    // YouTube shows them: gaps in the seek line, the one playing beside the
+    // time, and a list under the description.
+    void setChapters(const QVariantList &chapters);
+    const QVector<QPair<double, QString>> &chapters() const { return m_chapters; }
+    double duration() const { return m_duration; }
     bool paused() const { return m_paused; }
     void setTracks(const QVariantList &tracks);
     void setQualityCap(int height);   // 0: best
@@ -328,6 +336,14 @@ private:
     double m_duration = 0;
     double m_positionNow = 0;   // for a link to this moment
     bool m_showLeft = false;    // the time shows what is left
+    QString m_timesLink;        // the video the times shown are of
+    QVector<QPair<double, QString>> m_chapters;
+    QPushButton *m_chapter = nullptr;   // the one playing, beside the time
+    QWidget *m_chapterMarks = nullptr;  // the gaps over the seek line
+    QString m_descriptionText;          // as given, for the chapters added under it
+    int chapterAt(double seconds) const;
+    void showDescription();
+    QWidget *m_previousButton = nullptr, *m_nextButton = nullptr;
     double m_aspect = 16.0 / 9.0;
     bool m_dragging = false;
     bool m_paused = false;

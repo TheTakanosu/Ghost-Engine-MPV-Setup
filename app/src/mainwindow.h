@@ -693,6 +693,7 @@ private:
     // channel, a search, the video page...) as a key and a way to show it again.
     struct Place {
         QString key;
+        QString title;          // its name in Back's right-click list
         bool youtube = false;   // the layout it was in
         std::function<void()> go;
     };

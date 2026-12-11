@@ -2113,6 +2113,10 @@ MainWindow::MainWindow()
         // The video page's own controls, also over the picture in the now
         // playing view.
         if (m_pages->currentWidget() == m_videoPage || panelVideo() || m_videoPage->miniShown()) {
+            if (name == "chapter-list")
+                m_videoPage->setChapters(m_mpv.property("chapter-list").toList());
+            if (name == "playlist-pos" || name == "playlist-count" || name == "path")
+                m_videoPage->setListPlace(m_mpv.property("playlist-pos").toInt(), m_mpv.property("playlist-count").toInt());
             if (name == "time-pos" || name == "duration")
                 m_videoPage->setTimes(m_mpv.property("time-pos").isValid() ? m_mpv.property("time-pos").toDouble() : -1,
                                       m_mpv.property("duration").isValid() ? m_mpv.property("duration").toDouble() : -1);
@@ -2462,6 +2466,33 @@ QWidget *MainWindow::buildTopBar()
     m_backButton = glyphButton(QChar(0xE76B), "Go back (Alt+Left)", "pill");
     m_forwardButton = glyphButton(QChar(0xE76C), "Go forward (Alt+Right)", "pill");
     connect(m_backButton, &QPushButton::clicked, this, [this] { goHistory(false); });
+    // Right-click: the places before, newest first, as a browser's Back
+    // (Batin, 2026-12-11); one picked goes back that many steps.
+    m_backButton->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_backButton, &QPushButton::customContextMenuRequested, this, [this](const QPoint &at) {
+        if (m_backPlaces.isEmpty())
+            return;
+        QMenu menu(this);
+        const int shown = qMin<int>(m_backPlaces.size(), 15);
+        for (int i = 0; i < shown; ++i) {
+            const Place &place = m_backPlaces[m_backPlaces.size() - 1 - i];
+            QString name = place.title.simplified();
+            if (name.isEmpty())
+                name = place.key.startsWith(QLatin1String("video:")) ? QStringLiteral("Video") : place.key;
+            name = QFontMetrics(menu.font()).elidedText(name, Qt::ElideRight, 380);
+            menu.addAction(name, this, [this, i] {
+                // The places passed over go to Forward behind this one, as
+                // in a browser: Forward then walks them back in order.
+                QVector<Place> passed;
+                for (int step = 0; step < i && m_backPlaces.size() > 1; ++step)
+                    passed << m_backPlaces.takeLast();
+                goHistory(false);
+                m_forwardPlaces << passed;
+                updateHistoryButtons();
+            });
+        }
+        menu.exec(m_backButton->mapToGlobal(at));
+    });
     connect(m_forwardButton, &QPushButton::clicked, this, [this] { goHistory(true); });
     m_backButton->setEnabled(false);
     m_forwardButton->setEnabled(false);
@@ -6018,11 +6049,16 @@ void MainWindow::setYtCompact(bool compact)
     for (int i = 0; i < m_ytChannels->count(); ++i) {
         QListWidgetItem *row = m_ytChannels->item(i);
         const QString name = row->data(kChannelNameRole).toString();
+        if (name == QLatin1String("__more__"))
+            continue;   // its arrow stays, folded too (showMoreChannels)
         if (name.isEmpty())
             row->setHidden(compact);
         else
             row->setText(compact ? QString() : name);
     }
+    // Folding showed the "Show more" row's inner name, "__more__", and a
+    // blank box when folded (Batin, 2026-12-11).
+    showMoreChannels(m_ytChannelsAll);
     padYtChannels();
     for (QPushButton *b : m_ytSidebar->findChildren<QPushButton *>()) {
         const QString glyph = b->property("glyph").toString();
@@ -8478,6 +8514,8 @@ void MainWindow::showVideoPage()
     m_videoPage->setSpeed(m_mpv.property("speed").isValid() ? m_mpv.property("speed").toDouble() : 1.0);
     static const QRegularExpression cap(QStringLiteral(R"(height<=(\d+))"));
     m_videoPage->setQualityCap(cap.match(m_mpv.property("ytdl-format").toString()).captured(1).toInt());
+    m_videoPage->setListPlace(m_mpv.property("playlist-pos").toInt(), m_mpv.property("playlist-count").toInt());
+    m_videoPage->setChapters(m_mpv.property("chapter-list").toList());
     m_videoPage->setVolume(int(m_mpv.property("volume").toDouble()), m_mpv.property("mute").toBool());
     m_videoPage->setCinema(QSettings().value("video/cinema", false).toBool());
     m_miniClosed = false;
@@ -11232,6 +11270,7 @@ MainWindow::Place MainWindow::herePlace()
             id = youtube::videoId(path);
         const QString title = m_mpv.property("media-title").toString();
         p.key = QStringLiteral("video:") + path;
+        p.title = m_mpv.property("media-title").toString();
         p.go = [this, path, list, id, title] {
             if (!m_mpv.connected() || path.isEmpty())
                 return;
@@ -11265,18 +11304,21 @@ MainWindow::Place MainWindow::herePlace()
         };
     } else if (now == m_lyricsView) {
         p.key = QStringLiteral("lyrics");
+        p.title = QStringLiteral("Lyrics");
         p.go = [this] {
             if (m_pages->currentWidget() != m_lyricsView)
                 toggleLyrics();
         };
     } else if (now == m_settings) {
         p.key = QStringLiteral("settings");
+        p.title = QStringLiteral("Settings");
         p.go = [this] { showSettings(); };
     } else if (now == m_shortcutsScroll) {
         p.key = QStringLiteral("shortcuts");
         p.go = [this] { showShortcuts(); };
     } else if (now == m_profileScroll) {
         p.key = QStringLiteral("profile");
+        p.title = QStringLiteral("Profile");
         p.go = [this] { showProfile(); };
     } else if (now == m_searchPage) {
         const QString text = m_search->text();
@@ -11284,6 +11326,7 @@ MainWindow::Place MainWindow::herePlace()
         // Which of the YouTube menu's rows was lit (Home, History...): lit again.
         const int nav = m_ytMark;
         p.key = QStringLiteral("search:") + m_searchPage->viewKey();
+        p.title = m_searchPage->viewTitle();
         p.go = [this, text, view, nav] {
             QWidget *was = m_pages->currentWidget();
             if (was != m_searchPage)
@@ -11302,6 +11345,7 @@ MainWindow::Place MainWindow::herePlace()
         // By its file: the indexes move as lists are added or sorted.
         const QString path = m_library.playlists()[m_open].path;
         p.key = QStringLiteral("list:") + path;
+        p.title = m_library.playlists()[m_open].name;
         p.go = [this, path] {
             const auto &all = m_library.playlists();
             for (int i = 0; i < all.size(); ++i)
@@ -11313,6 +11357,7 @@ MainWindow::Place MainWindow::herePlace()
         };
     } else if (m_pages->currentIndex() == 0) {
         p.key = QStringLiteral("home");
+        p.title = QStringLiteral("Home");
         p.go = [this] { showHome(); };
     } else {
         const int index = m_pages->currentIndex();
@@ -11861,5 +11906,20 @@ void MainWindow::showMoreChannels(bool all)
         m_ytChannels->item(i)->setHidden(!all && i >= kChannelsShown);
     QListWidgetItem *more = m_ytChannels->item(count - 1);
     more->setText(m_ytCompact ? QString() : all ? QStringLiteral("Show less") : QStringLiteral("Show more"));
-    more->setForeground(theme::c().dim);
+    more->setToolTip(all ? QStringLiteral("Show less") : QStringLiteral("Show more"));
+    more->setHidden(false);
+    // YouTube's arrow: down to show more, up to show less, in the place a
+    // channel's picture has.
+    const qreal dpr = devicePixelRatioF();
+    QPixmap arrow(QSize(26, 26) * dpr);
+    arrow.setDevicePixelRatio(dpr);
+    arrow.fill(Qt::transparent);
+    {
+        QPainter p(&arrow);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(theme::c().text, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        const qreal y = all ? 15.5 : 10.5, dy = all ? -5 : 5;
+        p.drawPolyline(QPolygonF{QPointF(8, y), QPointF(13, y + dy), QPointF(18, y)});
+    }
+    more->setIcon(QIcon(arrow));
 }
