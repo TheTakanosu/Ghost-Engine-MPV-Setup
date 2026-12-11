@@ -103,3 +103,78 @@ mp.observe_property('pause', 'bool', function(_, paused)
     mp.commandv('drop-buffers')
     mp.commandv('seek', string.format('%.3f', pos), 'absolute+exact')
 end)
+
+-- A video playing in silence (Batin, 2026-12-11: "sometimes the sound goes
+-- as a video starts"). Seen in a test of twelve videos one after another:
+-- two of them, YouTube refused the sound's address as it was opened, mpv
+-- took that for a sound with nothing in it ("audio EOF reached") and played
+-- the whole video without it. The same silence follows when the sound's
+-- connection ends a few seconds in. So, while a video's picture plays on,
+-- its sound is watched: nothing played for two seconds of picture means
+-- it is lost, and the video is opened again from the same moment, which
+-- asks YouTube for fresh addresses. The refusal is HTTP 403 for every sound
+-- track of that answer alike (tried: AAC after Opus was refused too), so
+-- another track of it does not help; a new answer did, the sound back
+-- 4 s after it was missed. At most three times for one video, so one whose sound
+-- is really gone does not keep reopening.
+
+local silent_since = nil      -- time-pos when the sound was last seen missing
+local last_apts = nil
+local tries = 0
+local resume_at = nil
+
+local function heal_sound(pos)
+    tries = tries + 1
+    msg.warn(string.format('no sound at %.1f: opening the video again from there', pos))
+    resume_at = pos
+    mp.commandv('playlist-play-index', 'current')
+end
+
+local function forget()
+    silent_since = nil
+    last_apts = nil
+end
+
+mp.register_event('start-file', function()
+    forget()
+    if not resume_at then tries = 0 end
+end)
+mp.register_event('seek', forget)
+mp.register_event('file-loaded', function()
+    if resume_at then
+        mp.commandv('seek', string.format('%.3f', resume_at), 'absolute')
+        resume_at = nil
+    end
+end)
+
+mp.add_periodic_timer(1, function()
+    if tries >= 3 or resume_at then return end
+    if mp.get_property_bool('pause') or mp.get_property_bool('seeking') or
+       mp.get_property_bool('paused-for-cache') or mp.get_property_bool('user-data/ghost/live') then
+        forget()
+        return
+    end
+    local vid, aid = mp.get_property('vid'), mp.get_property('aid')
+    if not vid or vid == 'no' or not aid or aid == 'no' then
+        forget()
+        return   -- a song as sound only, or a video whose sound is turned off
+    end
+    local path = mp.get_property('path', '')
+    if not (path:find('^https?://') or path:find('^ytdl://')) then return end
+    local pos = mp.get_property_number('time-pos')
+    local duration = mp.get_property_number('duration')
+    if not pos or (duration and pos > duration - 5) then return end
+    local apts = mp.get_property_number('audio-pts')
+    local playing = apts and (not last_apts or math.abs(apts - last_apts) > 0.05)
+    last_apts = apts
+    if playing then
+        silent_since = nil
+        return
+    end
+    if not silent_since then
+        silent_since = pos
+    elseif pos - silent_since >= 2 then
+        silent_since = nil
+        heal_sound(pos)
+    end
+end)
